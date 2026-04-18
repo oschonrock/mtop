@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <dirent.h>
 #include <fcntl.h>
-#include <print>
 #include <string>
 #include <string_view>
 #include <sys/syscall.h>
@@ -50,8 +49,8 @@ char        buf[4096];
 
 int get_pss(std::string_view pidstr) {
   char fname[50]; // avoid allocations during format/assembly
-  auto [out, size] = fmt::format_to_n(fname, ARRAY_LENGTH(fname), "/proc/{}/smaps_rollup", pidstr);
-  fname[size]  = '\0'; // manual terminator
+  auto [out, size] = fmt::format_to_n(fname, ARRAY_LENGTH(fname) - 1, "/proc/{}/smaps_rollup", pidstr);
+  *out  = '\0'; // manual terminator
   const int fd = open(fname, O_CLOEXEC, O_RDONLY);
   if (fd < 0) return 0;
   const ssize_t len = read(fd, buf, ARRAY_LENGTH(buf));
@@ -112,6 +111,4 @@ int main() {
 
   fmt::println(stderr, "elapsed time = {}",
                std::chrono::duration<double, std::milli>{clk::now() - start});
-
-  ;
 }
