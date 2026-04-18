@@ -1,17 +1,20 @@
 #include "fmt/chrono.h" // IWYU pragma: keep
+#include "fmt/base.h"
 #include "fmt/core.h"
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
+#include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
-#include <string>
+#include <ratio>
 #include <string_view>
-#include <sys/syscall.h>
+#include <sys/types.h>
 #include <unistd.h>
 #include <vector>
 
-#define ARRAY_LENGTH(arr) (sizeof(arr) / sizeof(arr[0]))
+#define ALEN(arr) (sizeof(arr) / sizeof((arr)[0]))
 
 using namespace std::string_view_literals;
 
@@ -39,24 +42,28 @@ inline int qparse_int(const char* str) {
 }
 
 struct proc {
-  std::string pidstr; // relying on SSO - convenient / faster to keep const char* around as well
-  int         pid;
-  int         pss_kb;
+  int pid;
+  int pss_kb;
 };
 
 std::size_t page_size_kb;
 char        buf[4096];
 
-int get_pss(std::string_view pidstr) {
+int get_pss(int pid) {
   char fname[50]; // avoid allocations during format/assembly
-  auto [out, size] = fmt::format_to_n(fname, ARRAY_LENGTH(fname) - 1, "/proc/{}/smaps_rollup", pidstr);
-  *out  = '\0'; // manual terminator
+  if (pid == 0) { // self
+    strcpy(fname, "/proc/self/smaps_rollup");
+  } else {
+    auto [out, size] = fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/{}/smaps_rollup", pid);
+    *out             = '\0'; // manual terminator
+  }
   const int fd = open(fname, O_CLOEXEC, O_RDONLY);
   if (fd < 0) return 0;
-  const ssize_t len = read(fd, buf, ARRAY_LENGTH(buf));
+  const ssize_t len = read(fd, buf, ALEN(buf));
+  close(fd);
   if (len < 0) return 0;
   std::string_view bufsv{buf, buf + len};
-  while (bufsv.size() > 0) {
+  while (!bufsv.empty()) {
     if (bufsv.starts_with("Pss:")) {
       bufsv.remove_prefix(4);
       bufsv = ltrim(bufsv);
@@ -74,11 +81,10 @@ std::vector<proc> get_procs() {
   struct dirent* ent;                       // NOLINT uninitialized
   while ((ent = readdir(dir)) != nullptr) { // NOLINT not thread-safe
     if (ent->d_type == DT_DIR) {
-      if (char fc = ent->d_name[0]; fc < '0' || fc > '9')
-        continue;                       // all pid directories in /proc should start with a digit
-      std::string pidstr = ent->d_name; // expecting small string optimisation
-      int         pid    = qparse_int(ent->d_name);
-      procs.emplace_back(pidstr, pid, get_pss(pidstr));
+      if (const char fc = ent->d_name[0]; fc < '0' || fc > '9')
+        continue; // all pid directories in /proc should start with a digit
+      const int pid = qparse_int(ent->d_name);
+      procs.emplace_back(pid, get_pss(pid));
     }
   }
   closedir(dir);
@@ -87,7 +93,7 @@ std::vector<proc> get_procs() {
 
 void self_mem() {
   const int     fd  = open("/proc/self/statm", O_CLOEXEC, O_RDONLY);
-  const ssize_t len = read(fd, buf, ARRAY_LENGTH(buf));
+  const ssize_t len = read(fd, buf, ALEN(buf));
   if (len < 0) return;
   std::string_view bufsv{buf, buf + len};
   bufsv.remove_prefix(bufsv.find_first_of(' ') + 1);
@@ -101,8 +107,8 @@ int main() {
   using clk    = std::chrono::high_resolution_clock;
   page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
   auto start   = clk::now();
-  fmt::println(stderr, "self pss size = {} kB", get_pss("self"sv));
-  
+  fmt::println(stderr, "self pss size = {} kB", get_pss(0));
+
   auto pids = get_procs();
   fmt::print(stderr, "count_pids= {}, sum_pss = {} MB\n", pids.size(),
              std::ranges::fold_left(pids, 0, [](int agg, const proc& p) {
