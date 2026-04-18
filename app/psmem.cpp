@@ -1,5 +1,5 @@
-#include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/base.h"
+#include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/core.h"
 #include <algorithm>
 #include <charconv>
@@ -49,20 +49,23 @@ struct proc {
 std::size_t page_size_kb;
 char        buf[4096];
 
-int get_pss(int pid) {
-  char fname[50]; // avoid allocations during format/assembly
-  if (pid == 0) { // self
-    strcpy(fname, "/proc/self/smaps_rollup");
-  } else {
-    auto [out, size] = fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/{}/smaps_rollup", pid);
-    *out             = '\0'; // manual terminator
-  }
+std::string_view read_proc_file(int pid, const char* dirname) {
+  char fname[50]; // avoid allocations during format
+  auto [out, _] = (pid == 0)
+                      ? fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/self/{}", pid)
+                      : fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/{}/{}", pid, dirname);
+  *out          = '\0'; // manual terminator
+
   const int fd = open(fname, O_CLOEXEC, O_RDONLY);
-  if (fd < 0) return 0;
+  if (fd < 0) return {};
   const ssize_t len = read(fd, buf, ALEN(buf));
   close(fd);
-  if (len < 0) return 0;
-  std::string_view bufsv{buf, buf + len};
+  if (len < 0) return {};
+  return {buf, buf + len};
+}
+
+int get_pss(int pid) {
+  auto bufsv = read_proc_file(pid, "smaps_rollup");
   while (!bufsv.empty()) {
     if (bufsv.starts_with("Pss:")) {
       bufsv.remove_prefix(4);
@@ -72,6 +75,15 @@ int get_pss(int pid) {
     bufsv = nextline(bufsv);
   }
   return 0;
+}
+
+std::string get_cmdline(int pid) {
+  auto file = read_proc_file(pid, "cmdline");
+  // some processes don't split by \0, so we space split as well
+  // need to use a sv to spec a set of chars which include a \0
+  file = file.substr(0, std::min(file.find_first_of(std::string_view{": \0", 3}), file.size()));
+  file.remove_prefix(file.find_last_of('/') + 1);
+  return std::string{file};
 }
 
 std::vector<proc> get_procs() {
@@ -109,9 +121,12 @@ int main() {
   auto start   = clk::now();
   fmt::println(stderr, "self pss size = {} kB", get_pss(0));
 
-  auto pids = get_procs();
-  fmt::print(stderr, "count_pids= {}, sum_pss = {} MB\n", pids.size(),
-             std::ranges::fold_left(pids, 0, [](int agg, const proc& p) {
+  auto procs = get_procs();
+  for (const auto& proc: procs) {
+    fmt::println("{:10d} {:30s} {:6d}", proc.pid, get_cmdline(proc.pid), proc.pss_kb);
+  }
+  fmt::print(stderr, "count_pids= {}, sum_pss = {} MB\n", procs.size(),
+             std::ranges::fold_left(procs, 0, [](int agg, const proc& p) {
                return agg + p.pss_kb;
              }) / 1024);
 
