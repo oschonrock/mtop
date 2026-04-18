@@ -103,14 +103,14 @@ int main() {
   page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
   auto start   = clk::now();
   fmt::println(stderr, "self pss size = {} kB", get_pss("self"sv));
-
+  
   auto pids = get_procs();
   fmt::print(stderr, "count_pids= {}, sum_pss = {} MB\n", pids.size(),
              std::ranges::fold_left(pids, 0, [](int agg, const proc& p) {
                return agg + p.pss_kb;
              }) / 1024);
 
-  fmt::println(stderr, "elapsed self_mem() = {}",
+  fmt::println(stderr, "elapsed time = {}",
                std::chrono::duration<double, std::milli>{clk::now() - start});
 
   ;

@@ -13,8 +13,8 @@ function(setup_target_warnings_and_sanitizers target)
     $<$<C_COMPILER_ID:MSVC>:/W4>
   )
   set(SANITIZER_EXPR $<$<AND:$<C_COMPILER_ID:GNU,Clang>,$<NOT:$<PLATFORM_ID:Windows>>,$<CONFIG:Debug>>:-fsanitize=address,undefined,leak>)
-  # target_compile_options(${target} PRIVATE ${SANITIZER_EXPR})
-  # target_link_options(${target} PRIVATE ${SANITIZER_EXPR})
+  target_compile_options(${target} PRIVATE ${SANITIZER_EXPR})
+  target_link_options(${target} PRIVATE ${SANITIZER_EXPR})
 endfunction()
 
 
