@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <dirent.h>
 #include <fcntl.h>
+#include <print>
 #include <string>
 #include <string_view>
 #include <sys/syscall.h>
@@ -48,12 +49,13 @@ std::size_t page_size_kb;
 char        buf[4096];
 
 int get_pss(std::string_view pidstr) {
-  static std::string fname; // reuse this buffer
-  fname             = fmt::format("/proc/{}/smaps_rollup", pidstr);
-  const int     fd  = open(fname.c_str(), O_CLOEXEC, O_RDONLY);
-  if (fd < 0) return -1;
+  char fname[50]; // avoid allocations during format/assembly
+  auto [out, size] = fmt::format_to_n(fname, ARRAY_LENGTH(fname), "/proc/{}/smaps_rollup", pidstr);
+  fname[size]  = '\0'; // manual terminator
+  const int fd = open(fname, O_CLOEXEC, O_RDONLY);
+  if (fd < 0) return 0;
   const ssize_t len = read(fd, buf, ARRAY_LENGTH(buf));
-  if (len < 0) return -1;
+  if (len < 0) return 0;
   std::string_view bufsv{buf, buf + len};
   while (bufsv.size() > 0) {
     if (bufsv.starts_with("Pss:")) {
@@ -63,7 +65,7 @@ int get_pss(std::string_view pidstr) {
     }
     bufsv = nextline(bufsv);
   }
-  return -1;
+  return 0;
 }
 
 std::vector<proc> get_procs() {
