@@ -28,7 +28,8 @@ inline std::string_view nextline(std::string_view sv) {
 // a null terminator is not required in `sv`
 // parsing will stop, without error, as soon as non-digits are encountered
 // if no digits are found, zero is returned
-inline int qparse_int(std::string_view sv) {
+// negatives are not supported
+inline std::size_t qparse(std::string_view sv) {
   int val = 0;
   for (const char* p = sv.begin(); p != sv.end() && *p >= '0' && *p <= '9'; ++p)
     val = val * 10 + (*p - '0');
@@ -38,7 +39,8 @@ inline int qparse_int(std::string_view sv) {
 // `str` must have a null terminator
 // parsing will stop, without error, as soon as non-digits are encountered
 // if no digits are found, zero is returned
-inline int qparse_int(const char* str) {
+// negatives are not supported
+inline std::size_t qparse(const char* str) {
   int val = 0;
   for (const char* p = str; *p >= '0' && *p <= '9'; ++p) val = val * 10 + (*p - '0');
   return val;
@@ -50,30 +52,31 @@ struct proc {
 };
 
 std::size_t page_size_kb;
-char        buf[4096];
+char        filebuf[4096];
 
-std::string_view read_proc_file(int pid, std::string_view dirname) {
+std::string_view read_proc_file(std::size_t pid, std::string_view dirname) {
   char fname[50]; // avoid allocations during format
-  auto [out, _] = (pid == 0)
-                      ? fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/self/{}", dirname)
-                      : fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/{}/{}", pid, dirname);
-  *out          = '\0'; // manual terminator
+  auto [out, size] = (pid == 0)
+                         ? fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/self/{}", dirname)
+                         : fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/{}/{}", pid, dirname);
+  if (size > ALEN(fname) - 1) return {}; // bail out if it didn't fit, because it won't work anyway
+  *out = '\0'; // manual terminator, now that we know there was space and we left extra char for it
 
   const int fd = open(fname, O_CLOEXEC, O_RDONLY);
   if (fd < 0) return {};
-  const ssize_t len = read(fd, buf, ALEN(buf));
+  const ssize_t len = read(fd, filebuf, ALEN(filebuf));
   close(fd);
   if (len < 0) return {};
-  return {buf, buf + len};
+  return {filebuf, filebuf + len};
 }
 
-int get_pss(int pid) {
+std::size_t get_pss(std::size_t pid) {
   auto file = read_proc_file(pid, "smaps_rollup");
   while (!file.empty()) {
     if (file.starts_with("Pss:")) {
       file.remove_prefix(4);
       file = ltrim(file);
-      return qparse_int(file);
+      return qparse(file);
     }
     file = nextline(file);
   }
@@ -98,7 +101,7 @@ std::vector<proc> get_procs() {
     if (ent->d_type == DT_DIR) {
       if (const char fc = ent->d_name[0]; fc < '0' || fc > '9')
         continue; // all pid directories in /proc should start with a digit
-      const int pid = qparse_int(ent->d_name);
+      const auto pid = qparse(ent->d_name);
       procs.emplace_back(pid, get_pss(pid));
     }
   }
@@ -109,14 +112,14 @@ std::vector<proc> get_procs() {
 int get_rss(int pid) {
   auto bufsv = read_proc_file(pid, "smaps_statm");
   bufsv.remove_prefix(bufsv.find_first_of(' ') + 1);
-  return qparse_int(bufsv);
+  return qparse(bufsv);
 }
 
 int main() {
   using clk    = std::chrono::high_resolution_clock;
   page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
   auto start   = clk::now();
-  fmt::println(stderr, "self pss size = {} kB", get_pss(0));
+  // fmt::println(stderr, "self pss size = {} kB", get_pss(0));
 
   auto procs = get_procs();
   for (const auto& proc: procs) {
