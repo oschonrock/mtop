@@ -2,7 +2,6 @@
 #include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/core.h"
 #include <algorithm>
-#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstring>
@@ -16,8 +15,6 @@
 
 #define ALEN(arr) (sizeof(arr) / sizeof((arr)[0]))
 
-using namespace std::string_view_literals;
-
 inline std::string_view ltrim(std::string_view sv) {
   sv.remove_prefix(std::min(sv.find_first_not_of(' '), sv.size()));
   return sv;
@@ -28,6 +25,9 @@ inline std::string_view nextline(std::string_view sv) {
   return sv;
 }
 
+// a null terminator is not required in `sv`
+// parsing will stop, without error, as soon as non-digits are encountered
+// if no digits are found, zero is returned
 inline int qparse_int(std::string_view sv) {
   int val = 0;
   for (const char* p = sv.begin(); p != sv.end() && *p >= '0' && *p <= '9'; ++p)
@@ -35,6 +35,9 @@ inline int qparse_int(std::string_view sv) {
   return val;
 }
 
+// `str` must have a null terminator
+// parsing will stop, without error, as soon as non-digits are encountered
+// if no digits are found, zero is returned
 inline int qparse_int(const char* str) {
   int val = 0;
   for (const char* p = str; *p >= '0' && *p <= '9'; ++p) val = val * 10 + (*p - '0');
@@ -49,10 +52,10 @@ struct proc {
 std::size_t page_size_kb;
 char        buf[4096];
 
-std::string_view read_proc_file(int pid, const char* dirname) {
+std::string_view read_proc_file(int pid, std::string_view dirname) {
   char fname[50]; // avoid allocations during format
   auto [out, _] = (pid == 0)
-                      ? fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/self/{}", pid)
+                      ? fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/self/{}", dirname)
                       : fmt::format_to_n(fname, ALEN(fname) - 1, "/proc/{}/{}", pid, dirname);
   *out          = '\0'; // manual terminator
 
@@ -65,14 +68,14 @@ std::string_view read_proc_file(int pid, const char* dirname) {
 }
 
 int get_pss(int pid) {
-  auto bufsv = read_proc_file(pid, "smaps_rollup");
-  while (!bufsv.empty()) {
-    if (bufsv.starts_with("Pss:")) {
-      bufsv.remove_prefix(4);
-      bufsv = ltrim(bufsv);
-      return qparse_int(bufsv);
+  auto file = read_proc_file(pid, "smaps_rollup");
+  while (!file.empty()) {
+    if (file.starts_with("Pss:")) {
+      file.remove_prefix(4);
+      file = ltrim(file);
+      return qparse_int(file);
     }
-    bufsv = nextline(bufsv);
+    file = nextline(file);
   }
   return 0;
 }
@@ -80,7 +83,7 @@ int get_pss(int pid) {
 std::string get_cmdline(int pid) {
   auto file = read_proc_file(pid, "cmdline");
   // some processes don't split by \0, so we space split as well
-  // need to use a sv to spec a set of chars which include a \0
+  // need to use a sv to specify a set of chars which include a \0
   file = file.substr(0, std::min(file.find_first_of(std::string_view{": \0", 3}), file.size()));
   file.remove_prefix(file.find_last_of('/') + 1);
   return std::string{file};
@@ -103,16 +106,10 @@ std::vector<proc> get_procs() {
   return procs;
 }
 
-void self_mem() {
-  const int     fd  = open("/proc/self/statm", O_CLOEXEC, O_RDONLY);
-  const ssize_t len = read(fd, buf, ALEN(buf));
-  if (len < 0) return;
-  std::string_view bufsv{buf, buf + len};
+int get_rss(int pid) {
+  auto bufsv = read_proc_file(pid, "smaps_statm");
   bufsv.remove_prefix(bufsv.find_first_of(' ') + 1);
-  if (std::size_t pages; // NOLINT uninitialized
-      std::from_chars(bufsv.data(), bufsv.data() + bufsv.size(), pages)) {
-    fmt::println(stderr, "self rss size = {} pages, {} kB", pages, pages * page_size_kb);
-  }
+  return qparse_int(bufsv);
 }
 
 int main() {
