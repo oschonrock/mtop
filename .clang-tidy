@@ -45,4 +45,5 @@ Checks: '*,
 -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
 -cppcoreguidelines-avoid-c-arrays,
 -hicpp-no-array-decay,
--cppcoreguidelines-macro-usage'
+-cppcoreguidelines-macro-usage,
+-readability-implicit-bool-conversion'
