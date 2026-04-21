@@ -35,9 +35,16 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(fmt)
 
+FetchContent_Declare(
+  unordered_dense
+  GIT_REPOSITORY https://github.com/martinus/unordered_dense.git
+  GIT_TAG v4.8.1
+)
+FetchContent_MakeAvailable(unordered_dense)
+
 add_executable(psmem app/psmem.cpp)
 target_compile_features(psmem PRIVATE cxx_std_26)
-target_link_libraries(psmem PRIVATE CLI11 fmt)
+target_link_libraries(psmem PRIVATE fmt unordered_dense)
 setup_target_warnings_and_sanitizers(psmem)
 
 # copy compile_commands.json from the build dir to the source dir
