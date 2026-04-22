@@ -6,8 +6,10 @@
 #include <asm-generic/ioctls.h>
 #include <cassert>
 #include <chrono>
+#include <csignal> // IWYU pragma: keep
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <exception>
@@ -18,6 +20,7 @@
 #include <string_view>
 #include <sys/ioctl.h>
 #include <sys/types.h>
+#include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -97,7 +100,6 @@ struct proc {
 //
 static std::size_t    page_size_kb;
 static char           filebuf[4096];
-static struct winsize window_size{};
 
 const char* proc_fname(std::size_t pid, std::string_view dirname, std::span<char> buf) {
   auto [out, size] =
@@ -226,7 +228,7 @@ std::uint32_t get_our_pid() {
 }
 
 std::vector<proc> get_procs() {
-  auto              our_pid = get_our_pid();
+  // auto              our_pid = get_our_pid();
   std::vector<proc> procs;
   procs.reserve(512); // reasonable default?
   DIR*           dir = opendir("/proc");
@@ -237,7 +239,7 @@ std::vector<proc> get_procs() {
         continue; // all pid directories in /proc should start with a digit
 
       const auto pid = qparse(entry->d_name);
-      if (pid == our_pid) continue; // ignore self
+      // if (pid == our_pid) continue; // ignore self
       std::string exe = get_exe(pid);
       if (exe.empty()) continue; // kernel thread or deleted process
       auto& proc = procs.emplace_back(std::move(exe), pid);
@@ -248,60 +250,83 @@ std::vector<proc> get_procs() {
   return procs;
 }
 
+static struct winsize window_size{};
+
+void handle_sigwinch([[maybe_unused]] int sig) {
+  ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size); // grab new size, and store globally
+  fmt::print("{}", "\033[2J");                    // clear screen
+}
+
+void handle_sigint([[maybe_unused]] int sig) {
+  fmt::print("{}", "\033[?25h"); // show cursor
+  auto _ = std::signal(SIGWINCH, SIG_DFL);
+  fmt::println("");
+  exit(EXIT_SUCCESS); // NOLINT no threadsafe
+}
+
 int main() {
+  page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
+  // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
+  fmt::print("{}", "\033[2J");   // clear screen
+  fmt::print("{}", "\033[?25l"); // hide cursor
+
   try {
-    using clk    = std::chrono::high_resolution_clock;
-    page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
-    auto start   = clk::now();
+    auto _ = std::signal(SIGWINCH, handle_sigwinch);
+    auto _ = std::signal(SIGINT, handle_sigint);
 
-    ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size);
-    fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
+    while (true) {
+      fmt::print("{}", "\033[H"); // go home
+      ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size);
+      auto lines = window_size.ws_row;
+      using clk  = std::chrono::high_resolution_clock;
+      auto start = clk::now();
 
-    auto procs = get_procs();
-    std::ranges::sort(
-        procs, [](const proc& a, const proc& b) { return a.total_ram_kb() < b.total_ram_kb(); });
+      if (geteuid() != 0) {
+        fmt::println(stderr, "Warning: You are not root, limited processed will be shown.");
+        --lines;
+      }
 
-    auto map = ankerl::unordered_dense::map<std::string, proc>{};
-    map.reserve(procs.size() / 4); // guess at how many groups
+      auto procs = get_procs();
+      std::ranges::sort(
+          procs, [](const proc& a, const proc& b) { return a.total_ram_kb() > b.total_ram_kb(); });
 
-    // fmt::println(stderr, "{:>10s} {:30s} {:>8s} {:>8s} {:>8s} {:>8s} {:>8s}", "pid", "exe",
-    // "total",
-    //              "priv", "shar", "shar_h", "swap");
-    // fmt::println(stderr, "{:>10s} {:30s} {:>8s} {:>8s} {:>8s} {:>8s} {:>8s}", "---", "---",
-    // "-----",
-    //              "----", "----", "------", "----");
-    for (const auto& proc: procs) {
-      auto [it, inserted] = map.try_emplace(proc.exe, proc);
-      if (!inserted) it->second += proc;
+      auto map = ankerl::unordered_dense::map<std::string, proc>{};
+      map.reserve(procs.size() / 4); // guess at how many groups
+      for (const auto& proc: procs) {
+        auto [it, inserted] = map.try_emplace(proc.exe, proc);
+        if (!inserted) it->second += proc;
+      }
 
-      // fmt::println(stderr, "{:.1f} {}", proc.total_ram_kb() / 1024.0, proc.pid, proc.exe);
-      // fmt::println(stderr, "{:10d} {:30s} {:8d} {:8d} {:8d} {:8d} {:8d}", proc.pid, proc.exe,
-      //              proc.total_ram_kb(), proc.private_kb, proc.shared_kb, proc.shared_huge_kb,
-      //              proc.swap_kb);
+      std::vector<proc> gr_procs;
+      gr_procs.reserve(map.size());
+      for (auto& p: map) gr_procs.push_back(std::move(p.second));
+      std::ranges::sort(gr_procs, [](const proc& a, const proc& b) {
+        return a.total_ram_kb() > b.total_ram_kb();
+      });
+
+      auto elapsed = std::chrono::duration<double, std::milli>{clk::now() - start};
+      fmt::println("Tasks: {}, Groups: {}, Elapsed: {:.1f} ms", procs.size(), gr_procs.size(),
+                   elapsed.count());
+      fmt::println("Total Memory used: {:.1f} MiB",
+                   std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
+                     return agg + p.total_ram_kb();
+                   }) / 1024.0);
+      fmt::println("{:>8s} {:>8s} {:>8s} {:30s}", "PRIV", "SHARED", "TOTAL", "COMMAND");
+      lines -= 3;
+      for (const auto& proc_gr: gr_procs) {
+        fmt::print("{:8.1f} {:8.1f} {:8.1f} {} ({}) ", proc_gr.private_kb / 1024.0,
+                   proc_gr.shared_kb / 1024.0, proc_gr.total_ram_kb() / 1024.0, proc_gr.exe,
+                   proc_gr.proc_count);
+        if (!--lines) break;
+        fmt::println("");
+      }
+      using namespace std::chrono_literals;
+      std::this_thread::sleep_for(1s);
+      // fmt::println(stderr, "elapsed time = {}",
+      //              );
     }
-    fmt::print(stderr, "count_pids= {}, total = {:.1f} MB\n", procs.size(),
-               std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
-                 return agg + p.total_ram_kb();
-               }) / 1024.0);
-
-    std::vector<proc> gr_procs;
-    gr_procs.reserve(map.size());
-    for (auto& p: map) gr_procs.push_back(std::move(p.second));
-    std::ranges::sort(
-        gr_procs, [](const proc& a, const proc& b) { return a.total_ram_kb() < b.total_ram_kb(); });
-    // for (const auto& proc_gr: gr_procs) {
-    //   fmt::println(stderr, "{:10d} {:30s} ({:2d}) {:8.1f}", proc_gr.pid, proc_gr.exe,
-    //                proc_gr.proc_count, proc_gr.total_ram_kb() / 1024.0);
-    // }
-
-    fmt::print(stderr, "count_pids= {}, total = {:.1f} MB\n", gr_procs.size(),
-               std::ranges::fold_left(gr_procs, 0, [](int agg, const auto& p) {
-                 return agg + (p.total_ram_kb());
-               }) / 1024.0);
-
-    fmt::println(stderr, "elapsed time = {}",
-                 std::chrono::duration<double, std::milli>{clk::now() - start});
   } catch (const std::exception& e) {
     fmt::println(stderr, "An unexpected error occured: = {}", e.what());
   }
+  fmt::print("{}", "\033[?25h"); // show cursor
 }
