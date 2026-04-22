@@ -3,33 +3,32 @@
 #include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/core.h"
 #include <algorithm>
+#include <asm-generic/ioctls.h>
 #include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <dirent.h>
+#include <exception>
 #include <fcntl.h>
 #include <ratio>
-#include <stdexcept>
+#include <span>
+#include <string>
 #include <string_view>
+#include <sys/ioctl.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #define ARRLEN(arr) (sizeof(arr) / sizeof((arr)[0]))
 
-inline bool is_digit(char c) {
-  return c >= '0' && c <= '9';
-}  
+inline bool is_digit(char c) { return c >= '0' && c <= '9'; }
 
-inline bool is_hexdigit(char c) {
-  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z');
-}  
+inline bool is_hexdigit(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'); }
 
-inline bool is_uppercase(char c) {
-  return c >= 'A' && c <= 'Z';
-}  
+inline bool is_uppercase(char c) { return c >= 'A' && c <= 'Z'; }
 
 inline std::string_view ltrim(std::string_view sv) {
   sv.remove_prefix(std::min(sv.find_first_not_of(' '), sv.size()));
@@ -66,31 +65,39 @@ struct proc {
   std::string exe;
   int         pid;
 
-  std::uint32_t pss_kb = 0;
+  std::uint32_t private_kb = 0;
 
-  std::uint32_t private_kb         = 0;
-  std::uint32_t private_hugetlb_kb = 0;
+  std::uint32_t shared_kb      = 0;
+  std::uint32_t shared_huge_kb = 0;
 
-  std::uint32_t shared_kb          = 0;
-  std::uint32_t shared_huge_tlb_kb = 0;
-
-  std::uint32_t swap_kb     = 0;
-  std::uint32_t swap_pss_kb = 0;
+  std::uint32_t swap_kb = 0;
 
   std::uint32_t proc_count = 1;
 
   proc(std::string exe_, int pid_) : exe{std::move(exe_)}, pid{pid_} {};
 
+  [[nodiscard]] std::uint32_t total_ram_kb() const { return private_kb + shared_kb; }
+
   proc& operator+=(const proc& other) {
-    pss_kb += other.pss_kb;
-    if (other.proc_count != 1) throw std::runtime_error("should not be combining groups");
+    private_kb += other.private_kb;
+    shared_kb += other.shared_kb;
+    shared_huge_kb += other.shared_huge_kb;
+    swap_kb += other.swap_kb;
+    ;
+    if (other.proc_count != 1)
+      fmt::println(stderr, "Warning: Should not be combining groups: {} ({})", other.exe,
+                   other.pid);
     proc_count++;
     return *this;
   }
 };
 
-std::size_t page_size_kb;
-char        filebuf[4096];
+//
+// globals
+//
+static std::size_t    page_size_kb;
+static char           filebuf[4096];
+static struct winsize window_size{};
 
 const char* proc_fname(std::size_t pid, std::string_view dirname, std::span<char> buf) {
   auto [out, size] =
@@ -113,10 +120,10 @@ std::string_view read_proc_file(std::size_t pid, std::string_view dirname) {
   return {filebuf, filebuf + len};
 }
 
-// compile time hasing
+// compile time hashing
 constexpr std::uint32_t fnv1a(std::string_view s) {
   std::uint32_t hash = 2166136261U;
-  for (char c: s) {
+  for (const char c: s) {
     hash ^= static_cast<uint8_t>(c);
     hash *= 16777619U;
   }
@@ -126,6 +133,9 @@ constexpr std::uint32_t fnv1a(std::string_view s) {
 std::size_t parse_smaps(proc& pr) {
   auto file = read_proc_file(pr.pid, "smaps_rollup");
 
+  std::uint32_t private_huge_kb = 0; // temp var
+  std::uint32_t pss_kb          = 0; // temp var
+
   while (!file.empty()) {
     if (!is_uppercase(file[0])) {
       file = nextline(file); // invalid line (eg the first)
@@ -133,27 +143,28 @@ std::size_t parse_smaps(proc& pr) {
     }
     auto colon = file.find(':');
     auto key   = file.substr(0, colon);
-    auto vstr  = ltrim(file.substr(colon + 1)); // only parse in selected switch/cases below
+    auto val   = ltrim(file.substr(colon + 1)); // only parse in selected switch/cases below
 
     switch (fnv1a(key)) {
       // cases are listed in order that the 6.19.12 kernel lists them
     case fnv1a("Rss"):
       break; // ignore not useful to us, because it includes video card mem etc
     case fnv1a("Pss"):
-      pr.pss_kb = qparse(vstr);
+      pss_kb = qparse(val);
       break;
     case fnv1a("Pss_Dirty"):
     case fnv1a("Pss_Anon"):
     case fnv1a("Pss_File"):
     case fnv1a("Pss_Shmem"):
-      break; // ignore, included in PSS
+      // ignore, included in PSS
     case fnv1a("Shared_Clean"):
     case fnv1a("Shared_Dirty"):
-      pr.shared_kb += qparse(vstr); // NB should be 2 lines so +=
+      // pr.shared_kb += qparse(val); // NB should be 2 lines so +=
+      // don't collect this anymore, because we always `have_pss` so will use below
       break;
     case fnv1a("Private_Clean"):
     case fnv1a("Private_Dirty"):
-      pr.private_kb += qparse(vstr); // NB should be 2 lines so +=
+      pr.private_kb += qparse(val); // NB should be 2 lines so +=
       break;
     case fnv1a("Referenced"):
     case fnv1a("Anonymous"):
@@ -164,25 +175,29 @@ std::size_t parse_smaps(proc& pr) {
     case fnv1a("FilePmdMapped"):
       break; // ignore, not interested
     case fnv1a("Shared_Hugetlb"):
-      pr.shared_huge_tlb_kb = qparse(vstr);
+      pr.shared_huge_kb = qparse(val);
       break;
     case fnv1a("Private_Hugetlb"):
-      pr.private_hugetlb_kb = qparse(vstr);
+      private_huge_kb = qparse(val);
       break;
     case fnv1a("Swap"):
-      pr.swap_kb = qparse(vstr);
+      // pr.swap_kb = qparse(val);
+      // don't collect this anymore because we always `have_swap_pss` and just use that
       break;
     case fnv1a("SwapPss"):
-      pr.swap_pss_kb = qparse(vstr);
+      pr.swap_kb = qparse(val);
       break;
     case fnv1a("Locked"):
       break; // ignore, not interested
     default:
-      throw std::runtime_error(
-          fmt::format("unknown illegal smaps entry: {} for process {} ({})", file, pr.exe, pr.pid));
+      fmt::println(stderr, "Warning: Unknown illegal smaps entry: '{}' for process {} ({})", key,
+                   pr.exe, pr.pid);
     }
     file = nextline(file);
   }
+  pr.shared_kb = pss_kb - pr.private_kb;
+  pr.private_kb += private_huge_kb; // add after because pss does not a/c for huge pages
+
   return 0;
 }
 
@@ -205,7 +220,13 @@ std::string get_exe(std::size_t pid) {
   return {basename(exe)}; // NOLINT not thread safe
 }
 
+std::uint32_t get_our_pid() {
+  auto bufsv = read_proc_file(0, "stat");
+  return qparse(bufsv);
+}
+
 std::vector<proc> get_procs() {
+  auto              our_pid = get_our_pid();
   std::vector<proc> procs;
   procs.reserve(512); // reasonable default?
   DIR*           dir = opendir("/proc");
@@ -215,7 +236,8 @@ std::vector<proc> get_procs() {
       if (const char fc = entry->d_name[0]; fc < '0' || fc > '9')
         continue; // all pid directories in /proc should start with a digit
 
-      const auto  pid = qparse(entry->d_name);
+      const auto pid = qparse(entry->d_name);
+      if (pid == our_pid) continue; // ignore self
       std::string exe = get_exe(pid);
       if (exe.empty()) continue; // kernel thread or deleted process
       auto& proc = procs.emplace_back(std::move(exe), pid);
@@ -226,45 +248,60 @@ std::vector<proc> get_procs() {
   return procs;
 }
 
-std::size_t get_rss(int pid) {
-  auto bufsv = read_proc_file(pid, "smaps_statm");
-  bufsv.remove_prefix(bufsv.find_first_of(' ') + 1);
-  return qparse(bufsv);
-}
-
 int main() {
-  using clk    = std::chrono::high_resolution_clock;
-  page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
-  auto start   = clk::now();
-  // fmt::println(stderr, "self pss size = {} kB", get_pss(0));
+  try {
+    using clk    = std::chrono::high_resolution_clock;
+    page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
+    auto start   = clk::now();
 
-  auto procs = get_procs();
+    ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size);
+    fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
 
-  auto map = ankerl::unordered_dense::map<std::string, proc>{};
+    auto procs = get_procs();
+    std::ranges::sort(
+        procs, [](const proc& a, const proc& b) { return a.total_ram_kb() < b.total_ram_kb(); });
 
-  for (const auto& proc: procs) {
-    auto [it, inserted] = map.try_emplace(proc.exe, proc);
-    if (!inserted) it->second += proc;
+    auto map = ankerl::unordered_dense::map<std::string, proc>{};
+    map.reserve(procs.size() / 4); // guess at how many groups
 
-    fmt::println(stderr, "{:10d} {:30s} {:30s} {:8d} {:8d} {:8d} {:8d} {:8d} {:8d} {:8d}", proc.pid,
-                 proc.exe, get_cmdline(proc.pid), proc.pss_kb, proc.private_kb,
-                 proc.private_hugetlb_kb, proc.shared_kb, proc.shared_huge_tlb_kb, proc.swap_kb,
-                 proc.swap_pss_kb);
+    // fmt::println(stderr, "{:>10s} {:30s} {:>8s} {:>8s} {:>8s} {:>8s} {:>8s}", "pid", "exe",
+    // "total",
+    //              "priv", "shar", "shar_h", "swap");
+    // fmt::println(stderr, "{:>10s} {:30s} {:>8s} {:>8s} {:>8s} {:>8s} {:>8s}", "---", "---",
+    // "-----",
+    //              "----", "----", "------", "----");
+    for (const auto& proc: procs) {
+      auto [it, inserted] = map.try_emplace(proc.exe, proc);
+      if (!inserted) it->second += proc;
+
+      // fmt::println(stderr, "{:.1f} {}", proc.total_ram_kb() / 1024.0, proc.pid, proc.exe);
+      // fmt::println(stderr, "{:10d} {:30s} {:8d} {:8d} {:8d} {:8d} {:8d}", proc.pid, proc.exe,
+      //              proc.total_ram_kb(), proc.private_kb, proc.shared_kb, proc.shared_huge_kb,
+      //              proc.swap_kb);
+    }
+    fmt::print(stderr, "count_pids= {}, total = {:.1f} MB\n", procs.size(),
+               std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
+                 return agg + p.total_ram_kb();
+               }) / 1024.0);
+
+    std::vector<proc> gr_procs;
+    gr_procs.reserve(map.size());
+    for (auto& p: map) gr_procs.push_back(std::move(p.second));
+    std::ranges::sort(
+        gr_procs, [](const proc& a, const proc& b) { return a.total_ram_kb() < b.total_ram_kb(); });
+    // for (const auto& proc_gr: gr_procs) {
+    //   fmt::println(stderr, "{:10d} {:30s} ({:2d}) {:8.1f}", proc_gr.pid, proc_gr.exe,
+    //                proc_gr.proc_count, proc_gr.total_ram_kb() / 1024.0);
+    // }
+
+    fmt::print(stderr, "count_pids= {}, total = {:.1f} MB\n", gr_procs.size(),
+               std::ranges::fold_left(gr_procs, 0, [](int agg, const auto& p) {
+                 return agg + (p.total_ram_kb());
+               }) / 1024.0);
+
+    fmt::println(stderr, "elapsed time = {}",
+                 std::chrono::duration<double, std::milli>{clk::now() - start});
+  } catch (const std::exception& e) {
+    fmt::println(stderr, "An unexpected error occured: = {}", e.what());
   }
-  fmt::print(stderr, "count_pids= {}, sum_pss = {} MB\n", procs.size(),
-             std::ranges::fold_left(procs, 0, [](int agg, const proc& p) {
-               return agg + p.pss_kb;
-             }) / 1024);
-
-  for (const auto& [key, proc_gr]: map) {
-    fmt::println(stderr, "{:10d} {:30s} ({}) {:8d}", proc_gr.pid, proc_gr.exe, proc_gr.proc_count,
-                 proc_gr.pss_kb / proc_gr.proc_count);
-  }
-  fmt::print(stderr, "count_pids= {}, sum_pss = {} MB\n", map.size(),
-             std::ranges::fold_left(map, 0, [](int agg, const auto& pair) {
-               return agg + (pair.second.pss_kb / pair.second.proc_count);
-             }) / 1024);
-
-  fmt::println(stderr, "elapsed time = {}",
-               std::chrono::duration<double, std::milli>{clk::now() - start});
 }
