@@ -46,4 +46,5 @@ Checks: '*,
 -cppcoreguidelines-avoid-c-arrays,
 -hicpp-no-array-decay,
 -cppcoreguidelines-macro-usage,
--readability-implicit-bool-conversion'
+-readability-implicit-bool-conversion,
+-misc-use-anonymous-namespace'
