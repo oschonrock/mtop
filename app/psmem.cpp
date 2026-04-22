@@ -14,6 +14,7 @@
 #include <dirent.h>
 #include <exception>
 #include <fcntl.h>
+#include <iostream>
 #include <ratio>
 #include <span>
 #include <string>
@@ -274,10 +275,10 @@ int main() {
     auto _ = std::signal(SIGWINCH, handle_sigwinch);
     auto _ = std::signal(SIGINT, handle_sigint);
 
+    ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size);
     while (true) {
-      fmt::print("{}", "\033[H"); // go home
-      ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size);
       auto lines = window_size.ws_row;
+      fmt::print("{}", "\033[H"); // go home
       using clk  = std::chrono::high_resolution_clock;
       auto start = clk::now();
 
@@ -287,11 +288,12 @@ int main() {
       }
 
       auto procs = get_procs();
+      // not really required if we are going to group
       std::ranges::sort(
           procs, [](const proc& a, const proc& b) { return a.total_ram_kb() > b.total_ram_kb(); });
 
       auto map = ankerl::unordered_dense::map<std::string, proc>{};
-      map.reserve(procs.size() / 4); // guess at how many groups
+      map.reserve(procs.size() / 2); // guess at how many groups
       for (const auto& proc: procs) {
         auto [it, inserted] = map.try_emplace(proc.exe, proc);
         if (!inserted) it->second += proc;
@@ -311,15 +313,16 @@ int main() {
                    std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
                      return agg + p.total_ram_kb();
                    }) / 1024.0);
-      fmt::println("{:>8s} {:>8s} {:>8s} {:30s}", "PRIV", "SHARED", "TOTAL", "COMMAND");
+      fmt::println("{:>10s} {:>10s} {:>10s} {:30s}", "PRIVATE", "SHARED", "TOTAL", "COMMAND");
       lines -= 3;
       for (const auto& proc_gr: gr_procs) {
-        fmt::print("{:8.1f} {:8.1f} {:8.1f} {} ({}) ", proc_gr.private_kb / 1024.0,
+        fmt::print("{:10.1f} {:10.1f} {:10.1f} {} ({}) ", proc_gr.private_kb / 1024.0,
                    proc_gr.shared_kb / 1024.0, proc_gr.total_ram_kb() / 1024.0, proc_gr.exe,
                    proc_gr.proc_count);
         if (!--lines) break;
         fmt::println("");
       }
+      std::cout << std::flush;
       using namespace std::chrono_literals;
       std::this_thread::sleep_for(1s);
       // fmt::println(stderr, "elapsed time = {}",
