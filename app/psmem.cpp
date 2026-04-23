@@ -69,6 +69,7 @@ struct proc {
   std::string exe;
   int         pid;
 
+  std::uint32_t rss_kb     = 0; // not used for accounting, just to detect change
   std::uint32_t private_kb = 0;
 
   std::uint32_t shared_kb      = 0;
@@ -83,6 +84,7 @@ struct proc {
   [[nodiscard]] std::uint32_t total_ram_kb() const { return private_kb + shared_kb; }
 
   proc& operator+=(const proc& other) {
+    rss_kb += other.rss_kb; // slightly redundant and very misleading
     private_kb += other.private_kb;
     shared_kb += other.shared_kb;
     shared_huge_kb += other.shared_huge_kb;
@@ -133,7 +135,7 @@ constexpr std::uint32_t fnv1a(std::string_view s) {
   return hash;
 }
 
-std::size_t parse_smaps(proc& pr) {
+void parse_smaps(proc& pr) {
   auto file = read_proc_file(pr.pid, "smaps_rollup");
 
   std::uint32_t private_huge_kb = 0; // temp var
@@ -200,8 +202,15 @@ std::size_t parse_smaps(proc& pr) {
   }
   pr.shared_kb = pss_kb - pr.private_kb;
   pr.private_kb += private_huge_kb; // add after because pss does not a/c for huge pages
+}
 
-  return 0;
+// very fast way to check rss
+// used as descriminator to decide whether to recheck the expensive smaps_rollup
+void parse_rss(proc& pr) {
+  auto file = read_proc_file(pr.pid, "statm");
+  if (file.empty()) return;
+  file.remove_prefix(file.find_first_of(' ') + 1);
+  pr.rss_kb = qparse(file) * page_size_kb;
 }
 
 std::string get_cmdline(std::size_t pid) {
@@ -228,8 +237,9 @@ std::uint32_t get_our_pid() {
   return qparse(bufsv);
 }
 
-std::vector<proc> get_procs() {
-  // auto              our_pid = get_our_pid();
+// old procs should be sorded by pid
+// they should be if they were assigned from previous call of this function
+std::vector<proc> get_procs(const std::vector<proc>& old_procs, bool first_run = false) {
   std::vector<proc> procs;
   procs.reserve(512); // reasonable default?
   DIR*           dir = opendir("/proc");
@@ -239,39 +249,83 @@ std::vector<proc> get_procs() {
       if (const char fc = entry->d_name[0]; fc < '0' || fc > '9')
         continue; // all pid directories in /proc should start with a digit
 
-      const auto pid = qparse(entry->d_name);
-      // if (pid == our_pid) continue; // ignore self
+      const auto  pid = qparse(entry->d_name);
       std::string exe = get_exe(pid);
       if (exe.empty()) continue; // kernel thread or deleted process
       auto& proc = procs.emplace_back(std::move(exe), pid);
-      parse_smaps(proc);
+      parse_rss(proc); // always grab the cheap, but inaccurate rss
+      if (first_run) parse_smaps(proc);
     }
   }
   closedir(dir);
-  return procs;
+  std::ranges::sort(procs, [](const proc& a, const proc& b) { return a.pid < b.pid; });
+  if (first_run) return procs; // already done hard smaps work above, don't be clever
+
+  // try to avoid calling smaps as often as possible
+  // only do so for processes whose rss has changed
+  auto old_it = old_procs.begin();
+  auto new_it = procs.begin();
+
+  while (old_it != old_procs.end() && new_it != procs.end()) {
+    if (old_it->pid < new_it->pid) {
+      ++old_it; // only in old: process died, just skip and discard it
+    } else if (new_it->pid < old_it->pid) {
+      parse_smaps(*new_it); // only in new: process spawned, keep it, enrich it, and move on
+      ++new_it;
+    } else {
+      if (old_it->rss_kb == new_it->rss_kb) {
+        // if rss hasn't changed, its other values are also likely the same, so copy
+        new_it->private_kb     = old_it->private_kb;
+        new_it->shared_kb      = old_it->shared_kb;
+        new_it->shared_huge_kb = old_it->shared_huge_kb;
+        new_it->swap_kb        = old_it->swap_kb;
+      } else {
+        // rss has changed, need ask kernel to do the expensive work again
+        parse_smaps(*new_it);
+      }
+      ++old_it;
+      ++new_it;
+    }
+  }
+  return procs; // return the updated version
 }
 
 static struct winsize window_size{};
 
+#define ANSI_ESC "\033"
+#define ANSI_HOME ANSI_ESC "[H"
+#define ANSI_CLEAR_SCR ANSI_ESC "[2J"
+#define ANSI_HIDE_CSR ANSI_ESC "[?25l"
+#define ANSI_SHOW_CSR ANSI_ESC "[?25h"
+#define ANSI_KILL_EOL ANSI_ESC "[K"
+#define ANSI_KILL_EOS ANSI_ESC "[0J"
+#define ANSI_GO_EOS ANSI_ESC "[999;999H"
+#define ANSI_REV_VIDEO ANSI_ESC "[7m"
+#define ANSI_NORM_VIDEO ANSI_ESC "[0m"
+
 void handle_sigwinch([[maybe_unused]] int sig) {
   ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size); // grab new size, and store globally
-  fmt::print("{}", "\033[2J");                    // clear screen
+  fmt::print(ANSI_CLEAR_SCR);                     // clear screen
 }
 
 void handle_sigint([[maybe_unused]] int sig) {
-  fmt::print("{}", "\033[?25h");  // show cursor
+  fmt::print(ANSI_SHOW_CSR);      // show cursor
   std::signal(SIGWINCH, SIG_DFL); // NOLINT ignore retval
-  fmt::println("");
+  fmt::print(ANSI_GO_EOS "\n");
   exit(EXIT_SUCCESS); // NOLINT no threadsafe
 }
 
 int main() {
+  assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
   page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
   // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
   std::string      spaces(300, ' ');
   std::string_view spaces_sv(spaces);
-  fmt::print("{}", "\033[2J");   // clear screen
-  fmt::print("{}", "\033[?25l"); // hide cursor
+  fmt::print(ANSI_CLEAR_SCR);
+  fmt::print(ANSI_HIDE_CSR);
+
+  std::vector<proc> procs;
+  procs.reserve(512); // reasonable default?
 
   try {
     std::signal(SIGWINCH, handle_sigwinch); // NOLINT ignore retval
@@ -279,21 +333,26 @@ int main() {
 
     std::chrono::duration<double, std::milli> time_render{};
     ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size);
+    bool first_run = true;
+
     while (true) {
       using clk  = std::chrono::high_resolution_clock;
       auto start = clk::now();
       auto lines = window_size.ws_row;
-      fmt::print("{}", "\033[H"); // go home
+      fmt::print(ANSI_HOME);
 
       if (geteuid() != 0) {
-        fmt::println(stderr, "Warning: You are not root, limited processed will be shown.");
+        fmt::println(stderr, "Warning: You are not root, limited processes will be shown.");
         --lines;
       }
 
-      auto procs = get_procs();
+      procs     = get_procs(procs, first_run); // update our list of procs
+      first_run = false;
+
       // not really required if we are going to group
       // std::ranges::sort(
-      //     procs, [](const proc& a, const proc& b) { return a.total_ram_kb() > b.total_ram_kb(); });
+      //     procs, [](const proc& a, const proc& b) { return a.total_ram_kb() > b.total_ram_kb();
+      //     });
 
       auto map = ankerl::unordered_dense::map<std::string, proc>{};
       map.reserve(procs.size() * 2 / 3); // guess at how many groups, ot avoid some re-allocs
@@ -311,24 +370,26 @@ int main() {
 
       auto time_compute = std::chrono::duration<double, std::milli>{clk::now() - start};
       start             = clk::now();
-      fmt::println("mtop - Tasks: {}, Groups: {}, Elapsed: {:.1f} ms, Render: {:.1f} ms\033[K",
-                   procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
-      fmt::println("Total Memory used: \033[1m{:.1f}\033[22m MiB\033[K",
+      fmt::println(
+          "mtop - Tasks: {}, Groups: {}, Elapsed: {:.1f} ms, Render: {:.1f} ms" ANSI_KILL_EOL,
+          procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
+      fmt::println("Total Memory used: \033[1m{:.1f}\033[22m MiB" ANSI_KILL_EOL,
                    std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
                      return agg + p.total_ram_kb();
                    }) / 1024.0);
-      fmt::println("\033[K");
-      fmt::println("{}{:>10s} {:>10s} {:>10s}   {}{}\033[0m", "\033[7m", "PRIVATE", "SHARED",
-                   "TOTAL", "COMMAND", spaces_sv.substr(0, window_size.ws_col - 30 - 5 - 7));
-      lines -= 3;
+      fmt::println(ANSI_KILL_EOL);
+      fmt::println(ANSI_REV_VIDEO "{:>10s} {:>10s} {:>10s} {:>10s}   {}{}" ANSI_NORM_VIDEO, "RSS",
+                   "PRIVATE", "SHARED", "TOTAL", "COMMAND",
+                   spaces_sv.substr(0, window_size.ws_col - 40 - 6 - 7));
+      lines -= 4;
       for (const auto& proc_gr: gr_procs) {
-        fmt::print("{:10.1f} {:10.1f} {:10.1f}   {} ({})\033[K", proc_gr.private_kb / 1024.0,
-                   proc_gr.shared_kb / 1024.0, proc_gr.total_ram_kb() / 1024.0, proc_gr.exe,
-                   proc_gr.proc_count);
+        fmt::print("{:10.1f} {:10.1f} {:10.1f} {:10.1f}   {} ({})" ANSI_KILL_EOL,
+                   proc_gr.rss_kb / 1024.0, proc_gr.private_kb / 1024.0, proc_gr.shared_kb / 1024.0,
+                   proc_gr.total_ram_kb() / 1024.0, proc_gr.exe, proc_gr.proc_count);
         if (!--lines) break;
-        fmt::println("");
+        fmt::print("\n");
       }
-      fmt::print("\033[0J"); // erase rest of screen
+      fmt::print(ANSI_KILL_EOS);
       std::fflush(stdout); // NOLINT ignore retval
       time_render = std::chrono::duration<double, std::milli>{clk::now() - start};
 
