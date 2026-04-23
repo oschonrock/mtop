@@ -9,12 +9,12 @@
 #include <csignal> // IWYU pragma: keep
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <exception>
 #include <fcntl.h>
-#include <iostream>
 #include <ratio>
 #include <span>
 #include <string>
@@ -48,7 +48,7 @@ inline std::string_view nextline(std::string_view sv) {
 // parsing will stop, without error, as soon as non-digits are encountered
 // if no digits are found, zero is returned
 // negatives are not supported
-inline std::size_t qparse(std::string_view sv) {
+inline std::uint32_t qparse(std::string_view sv) {
   int val = 0;
   for (const char* p = sv.begin(); p != sv.end() && *p >= '0' && *p <= '9'; ++p)
     val = val * 10 + (*p - '0');
@@ -59,7 +59,7 @@ inline std::size_t qparse(std::string_view sv) {
 // parsing will stop, without error, as soon as non-digits are encountered
 // if no digits are found, zero is returned
 // negatives are not supported
-inline std::size_t qparse(const char* str) {
+inline std::uint32_t qparse(const char* str) {
   int val = 0;
   for (const char* p = str; *p >= '0' && *p <= '9'; ++p) val = val * 10 + (*p - '0');
   return val;
@@ -99,8 +99,8 @@ struct proc {
 //
 // globals
 //
-static std::size_t    page_size_kb;
-static char           filebuf[4096];
+static std::size_t page_size_kb;
+static char        filebuf[4096];
 
 const char* proc_fname(std::size_t pid, std::string_view dirname, std::span<char> buf) {
   auto [out, size] =
@@ -259,8 +259,8 @@ void handle_sigwinch([[maybe_unused]] int sig) {
 }
 
 void handle_sigint([[maybe_unused]] int sig) {
-  fmt::print("{}", "\033[?25h"); // show cursor
-  auto _ = std::signal(SIGWINCH, SIG_DFL);
+  fmt::print("{}", "\033[?25h");  // show cursor
+  std::signal(SIGWINCH, SIG_DFL); // NOLINT ignore retval
   fmt::println("");
   exit(EXIT_SUCCESS); // NOLINT no threadsafe
 }
@@ -268,19 +268,22 @@ void handle_sigint([[maybe_unused]] int sig) {
 int main() {
   page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
   // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
+  std::string      spaces(300, ' ');
+  std::string_view spaces_sv(spaces);
   fmt::print("{}", "\033[2J");   // clear screen
   fmt::print("{}", "\033[?25l"); // hide cursor
 
   try {
-    auto _ = std::signal(SIGWINCH, handle_sigwinch);
-    auto _ = std::signal(SIGINT, handle_sigint);
+    std::signal(SIGWINCH, handle_sigwinch); // NOLINT ignore retval
+    std::signal(SIGINT, handle_sigint);     // NOLINT ignore retval
 
+    std::chrono::duration<double, std::milli> time_render{};
     ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size);
     while (true) {
-      auto lines = window_size.ws_row;
-      fmt::print("{}", "\033[H"); // go home
       using clk  = std::chrono::high_resolution_clock;
       auto start = clk::now();
+      auto lines = window_size.ws_row;
+      fmt::print("{}", "\033[H"); // go home
 
       if (geteuid() != 0) {
         fmt::println(stderr, "Warning: You are not root, limited processed will be shown.");
@@ -289,11 +292,11 @@ int main() {
 
       auto procs = get_procs();
       // not really required if we are going to group
-      std::ranges::sort(
-          procs, [](const proc& a, const proc& b) { return a.total_ram_kb() > b.total_ram_kb(); });
+      // std::ranges::sort(
+      //     procs, [](const proc& a, const proc& b) { return a.total_ram_kb() > b.total_ram_kb(); });
 
       auto map = ankerl::unordered_dense::map<std::string, proc>{};
-      map.reserve(procs.size() / 2); // guess at how many groups
+      map.reserve(procs.size() * 2 / 3); // guess at how many groups, ot avoid some re-allocs
       for (const auto& proc: procs) {
         auto [it, inserted] = map.try_emplace(proc.exe, proc);
         if (!inserted) it->second += proc;
@@ -306,23 +309,29 @@ int main() {
         return a.total_ram_kb() > b.total_ram_kb();
       });
 
-      auto elapsed = std::chrono::duration<double, std::milli>{clk::now() - start};
-      fmt::println("Tasks: {}, Groups: {}, Elapsed: {:.1f} ms", procs.size(), gr_procs.size(),
-                   elapsed.count());
-      fmt::println("Total Memory used: {:.1f} MiB",
+      auto time_compute = std::chrono::duration<double, std::milli>{clk::now() - start};
+      start             = clk::now();
+      fmt::println("mtop - Tasks: {}, Groups: {}, Elapsed: {:.1f} ms, Render: {:.1f} ms\033[K",
+                   procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
+      fmt::println("Total Memory used: \033[1m{:.1f}\033[22m MiB\033[K",
                    std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
                      return agg + p.total_ram_kb();
                    }) / 1024.0);
-      fmt::println("{:>10s} {:>10s} {:>10s} {:30s}", "PRIVATE", "SHARED", "TOTAL", "COMMAND");
+      fmt::println("\033[K");
+      fmt::println("{}{:>10s} {:>10s} {:>10s}   {}{}\033[0m", "\033[7m", "PRIVATE", "SHARED",
+                   "TOTAL", "COMMAND", spaces_sv.substr(0, window_size.ws_col - 30 - 5 - 7));
       lines -= 3;
       for (const auto& proc_gr: gr_procs) {
-        fmt::print("{:10.1f} {:10.1f} {:10.1f} {} ({}) ", proc_gr.private_kb / 1024.0,
+        fmt::print("{:10.1f} {:10.1f} {:10.1f}   {} ({})\033[K", proc_gr.private_kb / 1024.0,
                    proc_gr.shared_kb / 1024.0, proc_gr.total_ram_kb() / 1024.0, proc_gr.exe,
                    proc_gr.proc_count);
         if (!--lines) break;
         fmt::println("");
       }
-      std::cout << std::flush;
+      fmt::print("\033[0J"); // erase rest of screen
+      std::fflush(stdout); // NOLINT ignore retval
+      time_render = std::chrono::duration<double, std::milli>{clk::now() - start};
+
       using namespace std::chrono_literals;
       std::this_thread::sleep_for(1s);
       // fmt::println(stderr, "elapsed time = {}",
