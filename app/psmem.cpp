@@ -2,9 +2,7 @@
 #include "fmt/base.h"
 #include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/core.h"
-#include "fmt/format.h"
 #include <algorithm>
-#include <asm-generic/ioctls.h>
 #include <cassert>
 #include <chrono>
 #include <csignal> // IWYU pragma: keep
@@ -21,7 +19,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <sys/ioctl.h>
 #include <sys/types.h>
 #include <thread>
 #include <unistd.h>
@@ -312,8 +309,8 @@ int main() {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
     page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
     // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
-    std::string      spaces(300, ' ');
-    std::string_view spaces_sv(spaces);
+    const std::string      spaces(300, ' ');
+    const std::string_view spaces_sv(spaces);
 
     // ncurses setup
     initscr();
@@ -334,9 +331,12 @@ int main() {
       using clk  = std::chrono::high_resolution_clock;
       auto start = clk::now();
 
+      move(0, 0);
       if (geteuid() != 0) {
         // TODO convert to ncurses warning??
-        fmt::println(stderr, "Warning: You are not root, limited processes will be shown.");
+        attron(A_BOLD);
+        println_fmt("Warning: You are not root, limited processes will be shown.");
+        attroff(A_BOLD);
       }
 
       procs     = get_procs(procs, first_run); // update our list of procs
@@ -359,7 +359,6 @@ int main() {
       auto time_compute = std::chrono::duration<double, std::milli>{clk::now() - start};
       start             = clk::now(); // timing render
 
-      move(0, 0);
       println_fmt("mtop - Tasks: {}, Groups: {}, Elapsed: {:.1f} ms, Render: {:.1f} ms",
                   procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
 
