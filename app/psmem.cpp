@@ -2,6 +2,7 @@
 #include "fmt/base.h"
 #include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/core.h"
+#include "fmt/format.h"
 #include <algorithm>
 #include <asm-generic/ioctls.h>
 #include <cassert>
@@ -15,6 +16,7 @@
 #include <dirent.h>
 #include <exception>
 #include <fcntl.h>
+#include <ncurses.h>
 #include <ratio>
 #include <span>
 #include <string>
@@ -290,71 +292,55 @@ std::vector<proc> get_procs(const std::vector<proc>& old_procs, bool first_run =
   return procs; // return the updated version
 }
 
-static struct winsize window_size{};
-
-#define ANSI_ESC "\033"
-#define ANSI_HOME ANSI_ESC "[H"
-#define ANSI_CLEAR_SCR ANSI_ESC "[2J"
-#define ANSI_HIDE_CSR ANSI_ESC "[?25l"
-#define ANSI_SHOW_CSR ANSI_ESC "[?25h"
-#define ANSI_KILL_EOL ANSI_ESC "[K"
-#define ANSI_KILL_EOS ANSI_ESC "[0J"
-#define ANSI_GO_EOS ANSI_ESC "[999;999H"
-#define ANSI_REV_VIDEO ANSI_ESC "[7m"
-#define ANSI_NORM_VIDEO ANSI_ESC "[0m"
-#define ANSI_BOLD ANSI_ESC "[1m"
-#define ANSI_END_BOLD ANSI_ESC "[22m"
-
-void handle_sigwinch([[maybe_unused]] int sig) {
-  ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size); // grab new size, and store globally
-  fmt::print(ANSI_CLEAR_SCR);                     // clear screen
+template <typename... T>
+void print_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
+  char opbuf[512];
+  auto [it, size] = fmt::format_to_n(opbuf, ARRLEN(opbuf) - 1, fmtstr, std::forward<T>(args)...);
+  *it             = '\0';
+  printw("%s", opbuf);
 }
 
-void handle_sigint([[maybe_unused]] int sig) {
-  fmt::print(ANSI_SHOW_CSR);      // show cursor
-  std::signal(SIGWINCH, SIG_DFL); // NOLINT ignore retval
-  fmt::print(ANSI_GO_EOS "\n");
-  exit(EXIT_SUCCESS); // NOLINT no threadsafe
+template <typename... T>
+void println_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
+  print_fmt(fmtstr, std::forward<T>(args)...);
+  clrtoeol();
+  printw("\n");
 }
 
 int main() {
-  assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
-  page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
-  // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
-  std::string      spaces(300, ' ');
-  std::string_view spaces_sv(spaces);
-  fmt::print(ANSI_CLEAR_SCR);
-  fmt::print(ANSI_HIDE_CSR);
-
-  std::vector<proc> procs;
-  procs.reserve(512); // reasonable default?
-
   try {
-    std::signal(SIGWINCH, handle_sigwinch); // NOLINT ignore retval
-    std::signal(SIGINT, handle_sigint);     // NOLINT ignore retval
+    assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
+    page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
+    // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
+    std::string      spaces(300, ' ');
+    std::string_view spaces_sv(spaces);
+
+    // ncurses setup
+    initscr();
+    noecho();
+    curs_set(0);
+    keypad(stdscr, TRUE);
+    nodelay(stdscr, TRUE);
+    clear();
+
+    std::vector<proc> procs;
+    procs.reserve(512); // reasonable default?
 
     std::chrono::duration<double, std::milli> time_render{};
-    ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size);
+
     bool first_run = true;
 
     while (true) {
       using clk  = std::chrono::high_resolution_clock;
       auto start = clk::now();
-      auto lines = window_size.ws_row;
-      fmt::print(ANSI_HOME);
 
       if (geteuid() != 0) {
+        // TODO convert to ncurses warning??
         fmt::println(stderr, "Warning: You are not root, limited processes will be shown.");
-        --lines;
       }
 
       procs     = get_procs(procs, first_run); // update our list of procs
       first_run = false;
-
-      // not really required if we are going to group
-      // std::ranges::sort(
-      //     procs, [](const proc& a, const proc& b) { return a.total_ram_kb() > b.total_ram_kb();
-      //     });
 
       auto map = ankerl::unordered_dense::map<std::string, proc>{};
       map.reserve(procs.size() * 2 / 3); // guess at how many groups, ot avoid some re-allocs
@@ -371,37 +357,45 @@ int main() {
       });
 
       auto time_compute = std::chrono::duration<double, std::milli>{clk::now() - start};
-      start             = clk::now();
-      fmt::println(
-          "mtop - Tasks: {}, Groups: {}, Elapsed: {:.1f} ms, Render: {:.1f} ms" ANSI_KILL_EOL,
-          procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
-      fmt::println("Total Memory used: " ANSI_BOLD "{:.1f}" ANSI_END_BOLD " MiB" ANSI_KILL_EOL,
-                   std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
-                     return agg + p.total_ram_kb();
-                   }) / 1024.0);
-      fmt::println(ANSI_KILL_EOL);
-      fmt::println(ANSI_REV_VIDEO "{:>10s} {:>10s} {:>10s} {:>10s}   {}{}" ANSI_NORM_VIDEO, "RSS",
-                   "PRIVATE", "SHARED", "TOTAL", "COMMAND",
-                   spaces_sv.substr(0, window_size.ws_col - 40 - 6 - 7));
-      lines -= 4;
+      start             = clk::now(); // timing render
+
+      move(0, 0);
+      println_fmt("mtop - Tasks: {}, Groups: {}, Elapsed: {:.1f} ms, Render: {:.1f} ms",
+                  procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
+
+      print_fmt("Total Memory used: ");
+      attron(A_BOLD);
+      println_fmt("{:.1f} MiB",
+                  std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
+                    return agg + p.total_ram_kb();
+                  }) / 1024.0);
+      attroff(A_BOLD);
+
+      println_fmt("");
+
+      attron(A_REVERSE);
+      print_fmt("{:>10s} {:>10s} {:>10s} {:>10s}   {}{}", "RSS", "PRIVATE", "SHARED", "TOTAL",
+                  "COMMAND", spaces_sv.substr(0, getmaxx(stdscr) - 40 - 6 - 7));
+      attroff(A_REVERSE);
       for (const auto& proc_gr: gr_procs) {
-        fmt::print("{:10.1f} {:10.1f} {:10.1f} {:10.1f}   {} ({})" ANSI_KILL_EOL,
-                   proc_gr.rss_kb / 1024.0, proc_gr.private_kb / 1024.0, proc_gr.shared_kb / 1024.0,
-                   proc_gr.total_ram_kb() / 1024.0, proc_gr.exe, proc_gr.proc_count);
-        if (!--lines) break;
-        fmt::print("\n");
+        print_fmt("{:10.1f} {:10.1f} {:10.1f} {:10.1f}   {} ({})", proc_gr.rss_kb / 1024.0,
+                    proc_gr.private_kb / 1024.0, proc_gr.shared_kb / 1024.0,
+                    proc_gr.total_ram_kb() / 1024.0, proc_gr.exe, proc_gr.proc_count);
+
+        if (getcury(stdscr) == getmaxy(stdscr) - 1) break;
+        clrtoeol();
+        printw("\n");
       }
-      fmt::print(ANSI_KILL_EOS);
-      std::fflush(stdout); // NOLINT ignore retval
+      clrtobot();
+      refresh();
+
       time_render = std::chrono::duration<double, std::milli>{clk::now() - start};
 
       using namespace std::chrono_literals;
       std::this_thread::sleep_for(1s);
-      // fmt::println(stderr, "elapsed time = {}",
-      //              );
     }
   } catch (const std::exception& e) {
     fmt::println(stderr, "mtop: An unexpected error occured: {}", e.what());
   }
-  fmt::print(ANSI_SHOW_CSR);
+  endwin(); // exit ncurses
 }

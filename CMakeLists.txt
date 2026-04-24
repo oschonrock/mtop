@@ -44,7 +44,7 @@ FetchContent_MakeAvailable(unordered_dense)
 
 add_executable(psmem app/psmem.cpp)
 target_compile_features(psmem PRIVATE cxx_std_26)
-target_link_libraries(psmem PRIVATE fmt unordered_dense)
+target_link_libraries(psmem PRIVATE fmt ncurses unordered_dense)
 setup_target_warnings_and_sanitizers(psmem)
 
 # copy compile_commands.json from the build dir to the source dir
