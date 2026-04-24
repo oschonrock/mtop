@@ -302,6 +302,8 @@ static struct winsize window_size{};
 #define ANSI_GO_EOS ANSI_ESC "[999;999H"
 #define ANSI_REV_VIDEO ANSI_ESC "[7m"
 #define ANSI_NORM_VIDEO ANSI_ESC "[0m"
+#define ANSI_BOLD ANSI_ESC "[1m"
+#define ANSI_END_BOLD ANSI_ESC "[22m"
 
 void handle_sigwinch([[maybe_unused]] int sig) {
   ioctl(STDOUT_FILENO, TIOCGWINSZ, &window_size); // grab new size, and store globally
@@ -373,7 +375,7 @@ int main() {
       fmt::println(
           "mtop - Tasks: {}, Groups: {}, Elapsed: {:.1f} ms, Render: {:.1f} ms" ANSI_KILL_EOL,
           procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
-      fmt::println("Total Memory used: \033[1m{:.1f}\033[22m MiB" ANSI_KILL_EOL,
+      fmt::println("Total Memory used: " ANSI_BOLD "{:.1f}" ANSI_END_BOLD " MiB" ANSI_KILL_EOL,
                    std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
                      return agg + p.total_ram_kb();
                    }) / 1024.0);
@@ -399,7 +401,7 @@ int main() {
       //              );
     }
   } catch (const std::exception& e) {
-    fmt::println(stderr, "An unexpected error occured: = {}", e.what());
+    fmt::println(stderr, "mtop: An unexpected error occured: {}", e.what());
   }
-  fmt::print("{}", "\033[?25h"); // show cursor
+  fmt::print(ANSI_SHOW_CSR);
 }
