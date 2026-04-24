@@ -2,6 +2,7 @@
 #include "fmt/base.h"
 #include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/core.h"
+#include "termbox2.h"
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -14,7 +15,6 @@
 #include <dirent.h>
 #include <exception>
 #include <fcntl.h>
-#include <ncurses.h>
 #include <ratio>
 #include <span>
 #include <string>
@@ -289,19 +289,31 @@ std::vector<proc> get_procs(const std::vector<proc>& old_procs, bool first_run =
   return procs; // return the updated version
 }
 
+struct cursor {
+  std::uint16_t x;
+  std::uint16_t y;
+};
+
+static cursor cur;
+
 template <typename... T>
 void print_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
   char opbuf[512];
   auto [it, size] = fmt::format_to_n(opbuf, ARRLEN(opbuf) - 1, fmtstr, std::forward<T>(args)...);
-  *it             = '\0';
-  printw("%s", opbuf);
+
+  for (std::uint16_t i = 0; i != size; ++i) {
+    tb_set_cell(cur.x++, cur.y, opbuf[i], TB_DEFAULT, TB_DEFAULT);
+  }
 }
 
 template <typename... T>
 void println_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
   print_fmt(fmtstr, std::forward<T>(args)...);
-  clrtoeol();
-  printw("\n");
+  for (int i = cur.x; i != tb_width(); ++i) { // wipe rest of line
+    tb_set_cell(cur.x++, cur.y, ' ', TB_DEFAULT, TB_DEFAULT);
+  }
+  cur.x = 0; // <CRLF>
+  ++cur.y;
 }
 
 int main() {
@@ -309,16 +321,18 @@ int main() {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
     page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
     // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
-    const std::string      spaces(300, ' ');
-    const std::string_view spaces_sv(spaces);
 
-    // ncurses setup
-    initscr();
-    noecho();
-    curs_set(0);
-    keypad(stdscr, TRUE);
-    nodelay(stdscr, TRUE);
-    clear();
+    // struct tb_event ev;
+    int             y = 0;
+    tb_init();
+    tb_printf(0, y++, TB_GREEN, 0, "hello from termbox");
+
+    // TODO
+    // noecho();
+    // keypad(stdscr, TRUE);
+    // nodelay(stdscr, TRUE);
+    tb_hide_cursor();
+    tb_clear();
 
     std::vector<proc> procs;
     procs.reserve(512); // reasonable default?
@@ -331,12 +345,13 @@ int main() {
       using clk  = std::chrono::high_resolution_clock;
       auto start = clk::now();
 
-      move(0, 0);
+      cur = {0, 0};
+
       if (geteuid() != 0) {
-        // TODO convert to ncurses warning??
-        attron(A_BOLD);
+        // TODO deal with BOld
+        // attron(A_BOLD);
         println_fmt("Warning: You are not root, limited processes will be shown.");
-        attroff(A_BOLD);
+        // attroff(A_BOLD);
       }
 
       procs     = get_procs(procs, first_run); // update our list of procs
@@ -363,30 +378,29 @@ int main() {
                   procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
 
       print_fmt("Total Memory used: ");
-      attron(A_BOLD);
+      // attron(A_BOLD);
       println_fmt("{:.1f} MiB",
                   std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
                     return agg + p.total_ram_kb();
                   }) / 1024.0);
-      attroff(A_BOLD);
+      // attroff(A_BOLD);
 
       println_fmt("");
 
-      attron(A_REVERSE);
-      print_fmt("{:>10s} {:>10s} {:>10s} {:>10s}   {}{}", "RSS", "PRIVATE", "SHARED", "TOTAL",
-                  "COMMAND", spaces_sv.substr(0, getmaxx(stdscr) - 40 - 6 - 7));
-      attroff(A_REVERSE);
+      // attron(A_REVERSE);
+      println_fmt("{:>10s} {:>10s} {:>10s} {:>10s}   {}", "RSS", "PRIVATE", "SHARED", "TOTAL",
+                  "COMMAND");
+      // attroff(A_REVERSE);
       for (const auto& proc_gr: gr_procs) {
-        print_fmt("{:10.1f} {:10.1f} {:10.1f} {:10.1f}   {} ({})", proc_gr.rss_kb / 1024.0,
+        println_fmt("{:10.1f} {:10.1f} {:10.1f} {:10.1f}   {} ({})", proc_gr.rss_kb / 1024.0,
                     proc_gr.private_kb / 1024.0, proc_gr.shared_kb / 1024.0,
                     proc_gr.total_ram_kb() / 1024.0, proc_gr.exe, proc_gr.proc_count);
 
-        if (getcury(stdscr) == getmaxy(stdscr) - 1) break;
-        clrtoeol();
-        printw("\n");
+        if (tb_height() == cur.y - 1) break;
       }
-      clrtobot();
-      refresh();
+      // TODO
+      // clrtobot();
+      tb_present();
 
       time_render = std::chrono::duration<double, std::milli>{clk::now() - start};
 
@@ -396,5 +410,5 @@ int main() {
   } catch (const std::exception& e) {
     fmt::println(stderr, "mtop: An unexpected error occured: {}", e.what());
   }
-  endwin(); // exit ncurses
+  tb_shutdown(); // exit ncurses
 }

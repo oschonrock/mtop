@@ -42,9 +42,18 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(unordered_dense)
 
+FetchContent_Declare(
+  termbox2_src
+  GIT_REPOSITORY https://github.com/termbox/termbox2.git
+  GIT_TAG v2.5.0
+)
+FetchContent_MakeAvailable(termbox2_src)
+add_library(termbox2 STATIC src/termbox2.c)
+target_include_directories(termbox2 PUBLIC ${termbox2_src_SOURCE_DIR})
+
 add_executable(psmem app/psmem.cpp)
 target_compile_features(psmem PRIVATE cxx_std_26)
-target_link_libraries(psmem PRIVATE fmt ncurses unordered_dense)
+target_link_libraries(psmem PRIVATE fmt termbox2 unordered_dense)
 setup_target_warnings_and_sanitizers(psmem)
 
 # copy compile_commands.json from the build dir to the source dir
