@@ -17,6 +17,8 @@ function(setup_target_warnings_and_sanitizers target)
   target_link_options(${target} PRIVATE ${SANITIZER_EXPR})
 endfunction()
 
+# LTO ON!
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
 
 include(FetchContent)
 
@@ -48,8 +50,9 @@ FetchContent_Declare(
   GIT_TAG v2.5.0
 )
 FetchContent_MakeAvailable(termbox2_src)
-add_library(termbox2 STATIC src/termbox2.c)
-target_include_directories(termbox2 PUBLIC ${termbox2_src_SOURCE_DIR})
+add_library(termbox2 STATIC src/termbox2.cpp)
+target_include_directories(termbox2 PUBLIC include ${termbox2_src_SOURCE_DIR})
+target_link_libraries(termbox2 PUBLIC fmt)
 
 add_executable(psmem app/psmem.cpp)
 target_compile_features(psmem PRIVATE cxx_std_26)

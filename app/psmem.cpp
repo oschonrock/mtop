@@ -2,7 +2,7 @@
 #include "fmt/base.h"
 #include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/core.h"
-#include "termbox2.h"
+#include "termbox2.hpp"
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -236,8 +236,8 @@ std::uint32_t get_our_pid() {
   return qparse(bufsv);
 }
 
-// old procs should be sorded by pid
-// they should be if they were assigned from previous call of this function
+// old procs must be sorted by pid
+// they will be, if they were assigned from previous call of this function
 std::vector<proc> get_procs(const std::vector<proc>& old_procs, bool first_run = false) {
   std::vector<proc> procs;
   procs.reserve(512); // reasonable default?
@@ -289,40 +289,6 @@ std::vector<proc> get_procs(const std::vector<proc>& old_procs, bool first_run =
   return procs; // return the updated version
 }
 
-struct cursor {
-  unsigned short x;
-  unsigned short y;
-};
-
-static cursor cur;
-
-template <typename... T>
-void print_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&&... args) {
-  char opbuf[512];
-  auto [it, size] = fmt::format_to_n(opbuf, ARRLEN(opbuf) - 1, fmtstr, std::forward<T>(args)...);
-  // stamp out formatted string and keep track of cursor
-  for (unsigned short i = 0; i != size; ++i) tb_set_cell(cur.x++, cur.y, opbuf[i], fg, bg);
-}
-
-template <typename... T>
-void print_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
-  print_fmt(TB_DEFAULT, TB_DEFAULT, fmtstr, std::forward<T>(args)...);
-}
-
-template <typename... T>
-void println_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&&... args) {
-  print_fmt(fg, bg, fmtstr, std::forward<T>(args)...);
-  // wipe rest of line
-  for (int i = cur.x; i != tb_width(); ++i) tb_set_cell(cur.x++, cur.y, ' ', fg, bg);
-  cur.x = 0;
-  ++cur.y;
-}
-
-template <typename... T>
-void println_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
-  println_fmt(TB_DEFAULT, TB_DEFAULT, fmtstr, std::forward<T>(args)...);
-}
-
 int main() {
   try {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
@@ -330,14 +296,7 @@ int main() {
     // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
 
     // struct tb_event ev;
-    int y = 0;
     tb_init();
-    tb_printf(0, y++, TB_GREEN, 0, "hello from termbox");
-
-    // TODO
-    // noecho();
-    // keypad(stdscr, TRUE);
-    // nodelay(stdscr, TRUE);
     tb_hide_cursor();
     tb_clear();
 
