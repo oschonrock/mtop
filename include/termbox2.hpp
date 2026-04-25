@@ -13,10 +13,10 @@ extern cursor cur;
 
 template <typename... T>
 void print_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&&... args) {
-  char opbuf[512]; // format_to(char[],...) is safe as of fmtlib v12.0
+  char opbuf[512]; // format_to(char[],...) is safe as of fmtlib v11.0
   auto end = fmt::format_to(opbuf, fmtstr, std::forward<T>(args)...);
   // stamp out formatted string and keep track of cursor
-  for (unsigned short i = 0; i != end - opbuf; ++i) tb_set_cell(cur.x++, cur.y, opbuf[i], fg, bg);
+  for (auto it = opbuf; it != end; ++it) tb_set_cell(cur.x++, cur.y, *it, fg, bg);
 }
 
 template <typename... T>

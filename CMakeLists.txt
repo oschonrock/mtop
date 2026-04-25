@@ -54,7 +54,7 @@ add_library(termbox2 STATIC src/termbox2.cpp)
 target_include_directories(termbox2 PUBLIC include ${termbox2_src_SOURCE_DIR})
 target_link_libraries(termbox2 PUBLIC fmt)
 
-add_executable(psmem app/psmem.cpp)
+add_executable(psmem app/psmem.cpp src/proc.cpp)
 target_compile_features(psmem PRIVATE cxx_std_26)
 target_link_libraries(psmem PRIVATE fmt termbox2 unordered_dense)
 setup_target_warnings_and_sanitizers(psmem)
