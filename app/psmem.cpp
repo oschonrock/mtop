@@ -290,30 +290,37 @@ std::vector<proc> get_procs(const std::vector<proc>& old_procs, bool first_run =
 }
 
 struct cursor {
-  std::uint16_t x;
-  std::uint16_t y;
+  unsigned short x;
+  unsigned short y;
 };
 
 static cursor cur;
 
 template <typename... T>
-void print_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
+void print_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&&... args) {
   char opbuf[512];
   auto [it, size] = fmt::format_to_n(opbuf, ARRLEN(opbuf) - 1, fmtstr, std::forward<T>(args)...);
+  // stamp out formatted string and keep track of cursor
+  for (unsigned short i = 0; i != size; ++i) tb_set_cell(cur.x++, cur.y, opbuf[i], fg, bg);
+}
 
-  for (std::uint16_t i = 0; i != size; ++i) {
-    tb_set_cell(cur.x++, cur.y, opbuf[i], TB_DEFAULT, TB_DEFAULT);
-  }
+template <typename... T>
+void print_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
+  print_fmt(TB_DEFAULT, TB_DEFAULT, fmtstr, std::forward<T>(args)...);
+}
+
+template <typename... T>
+void println_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&&... args) {
+  print_fmt(fg, bg, fmtstr, std::forward<T>(args)...);
+  // wipe rest of line
+  for (int i = cur.x; i != tb_width(); ++i) tb_set_cell(cur.x++, cur.y, ' ', fg, bg);
+  cur.x = 0;
+  ++cur.y;
 }
 
 template <typename... T>
 void println_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
-  print_fmt(fmtstr, std::forward<T>(args)...);
-  for (int i = cur.x; i != tb_width(); ++i) { // wipe rest of line
-    tb_set_cell(cur.x++, cur.y, ' ', TB_DEFAULT, TB_DEFAULT);
-  }
-  cur.x = 0; // <CRLF>
-  ++cur.y;
+  println_fmt(TB_DEFAULT, TB_DEFAULT, fmtstr, std::forward<T>(args)...);
 }
 
 int main() {
@@ -323,7 +330,7 @@ int main() {
     // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
 
     // struct tb_event ev;
-    int             y = 0;
+    int y = 0;
     tb_init();
     tb_printf(0, y++, TB_GREEN, 0, "hello from termbox");
 
@@ -348,10 +355,8 @@ int main() {
       cur = {0, 0};
 
       if (geteuid() != 0) {
-        // TODO deal with BOld
-        // attron(A_BOLD);
-        println_fmt("Warning: You are not root, limited processes will be shown.");
-        // attroff(A_BOLD);
+        println_fmt(TB_YELLOW | TB_BOLD, TB_DEFAULT,
+                    "Warning: You are not root, limited processes will be shown.");
       }
 
       procs     = get_procs(procs, first_run); // update our list of procs
@@ -378,28 +383,23 @@ int main() {
                   procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
 
       print_fmt("Total Memory used: ");
-      // attron(A_BOLD);
-      println_fmt("{:.1f} MiB",
+      println_fmt(TB_DEFAULT | TB_BOLD, TB_DEFAULT, "{:.1f} MiB",
                   std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
                     return agg + p.total_ram_kb();
                   }) / 1024.0);
-      // attroff(A_BOLD);
 
       println_fmt("");
 
-      // attron(A_REVERSE);
-      println_fmt("{:>10s} {:>10s} {:>10s} {:>10s}   {}", "RSS", "PRIVATE", "SHARED", "TOTAL",
-                  "COMMAND");
-      // attroff(A_REVERSE);
+      println_fmt(TB_DEFAULT | TB_REVERSE, TB_DEFAULT, "{:>10s} {:>10s} {:>10s} {:>10s}   {}",
+                  "RSS", "PRIVATE", "SHARED", "TOTAL", "COMMAND");
       for (const auto& proc_gr: gr_procs) {
         println_fmt("{:10.1f} {:10.1f} {:10.1f} {:10.1f}   {} ({})", proc_gr.rss_kb / 1024.0,
                     proc_gr.private_kb / 1024.0, proc_gr.shared_kb / 1024.0,
                     proc_gr.total_ram_kb() / 1024.0, proc_gr.exe, proc_gr.proc_count);
 
-        if (tb_height() == cur.y - 1) break;
+        if (cur.y == tb_height() - 1) break;
       }
-      // TODO
-      // clrtobot();
+      while (cur.y != tb_height() - 1) println_fmt(""); // clear to bottom of screen
       tb_present();
 
       time_render = std::chrono::duration<double, std::milli>{clk::now() - start};

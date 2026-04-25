@@ -47,4 +47,5 @@ Checks: '*,
 -hicpp-no-array-decay,
 -cppcoreguidelines-macro-usage,
 -readability-implicit-bool-conversion,
--misc-use-anonymous-namespace'
+-misc-use-anonymous-namespace,
+-hicpp-signed-bitwise'
