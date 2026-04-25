@@ -8,12 +8,8 @@
 #include <cassert>
 #include <chrono>
 #include <csignal> // IWYU pragma: keep
-#include <cstdint>
-#include <dirent.h>
 #include <exception>
-#include <fcntl.h>
 #include <ratio>
-#include <sys/types.h>
 #include <unistd.h>
 
 int main() {
@@ -29,7 +25,7 @@ int main() {
 
     std::chrono::duration<double, std::milli> time_render{};
 
-    bool stop      = false;
+    bool stop = false;
     while (!stop) {
       using clk  = std::chrono::high_resolution_clock;
       auto start = clk::now();
@@ -59,28 +55,7 @@ int main() {
       auto time_compute = std::chrono::duration<double, std::milli>{clk::now() - start};
       start             = clk::now(); // timing render
 
-      println_fmt("mtop - Tasks: {}, Groups: {}, Elapsed: {:.1f} ms, Render: {:.1f} ms",
-                  procs.size(), gr_procs.size(), time_compute.count(), time_render.count());
-
-      print_fmt("Total Memory used: ");
-      println_fmt(TB_DEFAULT | TB_BOLD, TB_DEFAULT, "{:.1f} MiB",
-                  std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
-                    return agg + p.total_ram();
-                  }) / 1024.0);
-
-      println_fmt("");
-
-      println_fmt(TB_DEFAULT | TB_REVERSE, TB_DEFAULT, "{:>10s} {:>10s} {:>10s}   {}", "PRIVATE",
-                  "SHARED", "TOTAL", "COMMAND");
-      for (const auto& proc_gr: gr_procs) {
-        println_fmt("{:10.1f} {:10.1f} {:10.1f}   {} ({})", proc_gr.priv / 1024.0,
-                    proc_gr.shared / 1024.0, proc_gr.total_ram() / 1024.0, proc_gr.exe,
-                    proc_gr.proc_count);
-
-        if (cur.y == tb_height()) break;
-      }
-      while (cur.y != tb_height()) println_fmt(""); // clear to bottom of screen
-      tb_present();
+      render(procs, gr_procs, time_compute, time_render);
 
       time_render = std::chrono::duration<double, std::milli>{clk::now() - start};
 

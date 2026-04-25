@@ -1,8 +1,12 @@
 #pragma once
 
-#include "termbox2.h"
 #include "fmt/base.h"
+#include "proc.hpp"
+#include "termbox2.h"
+#include <chrono>
+#include <ratio>
 #include <utility>
+#include <vector>
 
 struct cursor {
   unsigned short x;
@@ -38,3 +42,7 @@ void println_fmt(fmt::format_string<T...> fmtstr, T&&... args) {
   println_fmt(TB_DEFAULT, TB_DEFAULT, fmtstr, std::forward<T>(args)...);
 }
 
+using millis = std::chrono::duration<double, std::milli>;
+
+void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, millis time_compute,
+            millis time_render);

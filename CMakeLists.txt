@@ -51,6 +51,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(termbox2_src)
 add_library(termbox2 STATIC src/termbox2.cpp)
+target_compile_features(termbox2 PRIVATE cxx_std_26)
 target_include_directories(termbox2 PUBLIC include ${termbox2_src_SOURCE_DIR})
 target_link_libraries(termbox2 PUBLIC fmt)
 

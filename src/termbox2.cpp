@@ -1,4 +1,34 @@
+#include <algorithm>
+#include <cstdint>
 #define TB_IMPL
+#include "proc.hpp"
 #include "termbox2.hpp"
+#include <vector>
 
 cursor cur{};
+
+void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, millis time_compute,
+            millis time_render) {
+  println_fmt("mtop - Tasks: {}, Groups: {}, Elapsed: {:.1f} ms, Render: {:.1f} ms", procs.size(),
+              gr_procs.size(), time_compute.count(), time_render.count());
+
+  print_fmt("Total Memory used: ");
+  println_fmt(TB_DEFAULT | TB_BOLD, TB_DEFAULT, "{:.1f} MiB",
+              std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
+                return agg + p.total_ram();
+              }) / 1024.0);
+
+  println_fmt("");
+
+  println_fmt(TB_DEFAULT | TB_REVERSE, TB_DEFAULT, "{:>10s} {:>10s} {:>10s}   {}", "PRIVATE",
+              "SHARED", "TOTAL", "COMMAND");
+  for (const auto& proc_gr: gr_procs) {
+    println_fmt("{:10.1f} {:10.1f} {:10.1f}   {} ({})", proc_gr.priv / 1024.0,
+                proc_gr.shared / 1024.0, proc_gr.total_ram() / 1024.0, proc_gr.exe,
+                proc_gr.proc_count);
+
+    if (cur.y == tb_height()) break;
+  }
+  while (cur.y != tb_height()) println_fmt(""); // clear to bottom of screen
+  tb_present();
+}
