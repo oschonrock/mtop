@@ -18,13 +18,12 @@ int main() {
     page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
     // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
 
-    struct tb_event event; // NOLINT Uninitialized
     tb_init();
     tb_hide_cursor();
     tb_clear();
 
     std::chrono::duration<double, std::milli> time_render{};
-
+    tb_event event{};
     bool stop = false;
     while (!stop) {
       using clk  = std::chrono::high_resolution_clock;
@@ -40,7 +39,7 @@ int main() {
       auto procs = get_procs(); // update our list of procs
 
       auto map = ankerl::unordered_dense::map<std::string, proc>{};
-      map.reserve(procs.size() * 2 / 3); // guess at how many groups, ot avoid some re-allocs
+      map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
       for (const auto& proc: procs) {
         auto [it, inserted] = map.try_emplace(proc.exe, proc);
         if (!inserted) it->second += proc;
@@ -84,5 +83,5 @@ int main() {
   } catch (const std::exception& e) {
     fmt::println(stderr, "mtop: An unexpected error occured: {}", e.what());
   }
-  tb_shutdown(); // exit ncurses
+  tb_shutdown();
 }

@@ -1,0 +1,201 @@
+#include "fmt/base.h"
+#include "proc.hpp"
+#include <algorithm>
+#include <cassert>
+#include <csignal> // IWYU pragma: keep
+#include <cstddef>
+#include <cstdint>
+#include <stdio.h> // NOLINT for ssize
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <span>
+#include <string_view>
+#include <string>
+#include <unistd.h>
+#include <utility>
+#include <vector>
+
+// global: neeeds to be initialised at runtime
+std::uint32_t page_size_kb;
+
+#define ARRLEN(arr) (sizeof(arr) / sizeof((arr)[0]))
+
+static bool is_uppercase(char c) { return c >= 'A' && c <= 'Z'; }
+
+static std::string_view ltrim(std::string_view sv) {
+  sv.remove_prefix(std::min(sv.find_first_not_of(' '), sv.size()));
+  return sv;
+}
+
+static std::string_view nextline(std::string_view sv) {
+  sv.remove_prefix(std::min(sv.find_first_of('\n') + 1, sv.size()));
+  return sv;
+}
+
+// a null terminator is not required in `sv`
+// parsing will stop, without error, as soon as non-digits are encountered
+// if no digits are found, zero is returned
+// negatives are not supported
+static std::uint32_t qparse(std::string_view sv) {
+  std::uint32_t val = 0;
+  for (const char* p = sv.begin(); p != sv.end() && *p >= '0' && *p <= '9'; ++p)
+    val = val * 10 + (*p - '0');
+  return val;
+}
+
+// as per qparse(string_view), but
+// `str` must have a null terminator
+static std::uint32_t qparse(const char* str) {
+  std::uint32_t val = 0;
+  for (const char* p = str; *p >= '0' && *p <= '9'; ++p) val = val * 10 + (*p - '0');
+  return val;
+}
+
+static char filebuf[4096];
+
+static const char* proc_fname(std::size_t pid, std::string_view dirname, std::span<char> buf) {
+  auto [out, size] =
+      (pid == 0) ? fmt::format_to_n(buf.begin(), buf.size() - 1, "/proc/self/{}", dirname)
+                 : fmt::format_to_n(buf.begin(), buf.size() - 1, "/proc/{}/{}", pid, dirname);
+  if (size > buf.size() - 1)
+    return nullptr; // bail out if it didn't fit, because it won't work anyway
+  *out = '\0'; // manual terminator, now that we know there was space and we left extra char for it
+  return buf.data();
+}
+
+static std::string_view read_proc_file(std::size_t pid, std::string_view dirname) {
+  char fn[50]; // avoid allocations during format
+  if (!proc_fname(pid, dirname, {fn, fn + ARRLEN(fn)})) return {};
+  const int fd = open(fn, O_CLOEXEC, O_RDONLY);
+  if (fd < 0) return {};
+  const ssize_t len = read(fd, filebuf, ARRLEN(filebuf));
+  close(fd);
+  if (len < 0) return {};
+  return {filebuf, filebuf + len};
+}
+
+// compile time hashing
+static constexpr std::uint32_t fnv1a(std::string_view s) {
+  std::uint32_t hash = 2166136261U;
+  for (const char c: s) {
+    hash ^= static_cast<uint8_t>(c);
+    hash *= 16777619U;
+  }
+  return hash;
+}
+
+static void parse_smaps(proc& pr) {
+  auto file = read_proc_file(pr.pid, "smaps_rollup");
+
+  std::uint32_t private_huge_kb = 0; // temp var
+  std::uint32_t pss_kb          = 0; // temp var
+
+  while (!file.empty()) {
+    if (!is_uppercase(file[0])) {
+      file = nextline(file); // invalid line (eg the first)
+      continue;
+    }
+    auto colon = file.find(':');
+    auto key   = file.substr(0, colon);
+    auto val   = ltrim(file.substr(colon + 1)); // only parse in selected switch/cases below
+
+    switch (fnv1a(key)) {
+      // cases are listed in order that the 6.19.12 kernel lists them
+    case fnv1a("Rss"):
+      break; // ignore not useful to us, because it includes video card mem etc
+    case fnv1a("Pss"):
+      pss_kb = qparse(val);
+      break;
+    case fnv1a("Pss_Dirty"):
+    case fnv1a("Pss_Anon"):
+    case fnv1a("Pss_File"):
+    case fnv1a("Pss_Shmem"):
+      // ignore, included in PSS
+    case fnv1a("Shared_Clean"):
+    case fnv1a("Shared_Dirty"):
+      // pr.shared_kb += qparse(val); // NB should be 2 lines so +=
+      // don't collect this anymore, because we always `have_pss` so will use below
+      break;
+    case fnv1a("Private_Clean"):
+    case fnv1a("Private_Dirty"):
+      pr.priv += qparse(val); // NB should be 2 lines so +=
+      break;
+    case fnv1a("Referenced"):
+    case fnv1a("Anonymous"):
+    case fnv1a("KSM"):
+    case fnv1a("LazyFree"):
+    case fnv1a("AnonHugePages"):
+    case fnv1a("ShmemPmdMapped"):
+    case fnv1a("FilePmdMapped"):
+      break; // ignore, not interested
+    case fnv1a("Shared_Hugetlb"):
+      pr.shared_huge = qparse(val);
+      break;
+    case fnv1a("Private_Hugetlb"):
+      private_huge_kb = qparse(val);
+      break;
+    case fnv1a("Swap"):
+      // pr.swap_kb = qparse(val);
+      // don't collect this anymore because we always `have_swap_pss` and just use that
+      break;
+    case fnv1a("SwapPss"):
+      pr.swap = qparse(val);
+      break;
+    case fnv1a("Locked"):
+      break; // ignore, not interested
+    default:
+      fmt::println(stderr, "Warning: Unknown illegal smaps entry: '{}' for process {} ({})", key,
+                   pr.exe, pr.pid);
+    }
+    file = nextline(file);
+  }
+  pr.shared = pss_kb - pr.priv;
+  pr.priv += private_huge_kb; // add after because pss does not a/c for huge pages
+}
+
+[[maybe_unused]] static std::string get_cmdline(std::size_t pid) {
+  auto file = read_proc_file(pid, "cmdline");
+  // some processes don't split by \0, so we space split as well
+  // need to use a sv to specify a set of chars which include a \0
+  file = file.substr(0, std::min(file.find_first_of(std::string_view{": \0", 3}), file.size()));
+  file.remove_prefix(file.find_last_of('/') + 1);
+  return std::string{file};
+}
+
+static std::string get_exe(std::size_t pid) {
+  char fn[50];
+  char exe[200];
+  if (!proc_fname(pid, "exe", {fn, fn + ARRLEN(fn)})) return {};
+  auto ln_size = readlink(fn, exe, ARRLEN(exe) - 1);
+  if (ln_size < 0) return {};
+  exe[ln_size] = '\0';
+  return {basename(exe)}; // NOLINT not thread safe
+}
+
+[[maybe_unused]] static std::uint32_t get_our_pid() {
+  auto bufsv = read_proc_file(0, "stat");
+  return qparse(bufsv);
+}
+
+std::vector<proc> get_procs() {
+  std::vector<proc> procs;
+  procs.reserve(512); // reasonable default?
+  DIR*           dir = opendir("/proc");
+  struct dirent* entry;                       // NOLINT uninitialized
+  while ((entry = readdir(dir)) != nullptr) { // NOLINT not thread-safe
+    if (entry->d_type == DT_DIR) {
+      if (const char fc = entry->d_name[0]; fc < '0' || fc > '9')
+        continue; // all pid directories in /proc should start with a digit
+
+      const auto  pid = qparse(entry->d_name);
+      std::string exe = get_exe(pid);
+      if (exe.empty()) continue; // kernel thread or deleted process
+      auto& proc = procs.emplace_back(std::move(exe), pid);
+      parse_smaps(proc);
+    }
+  }
+  closedir(dir);
+  return procs; // return the updated version
+}
