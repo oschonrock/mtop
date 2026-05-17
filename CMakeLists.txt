@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(psmem)
+project(mtop)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -18,7 +18,7 @@ function(setup_target_warnings_and_sanitizers target)
 endfunction()
 
 # LTO ON!
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
+# set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
 
 include(FetchContent)
 
@@ -53,12 +53,16 @@ FetchContent_MakeAvailable(termbox2_src)
 add_library(termbox2 STATIC src/termbox2.cpp)
 target_compile_features(termbox2 PRIVATE cxx_std_26)
 target_include_directories(termbox2 PUBLIC include ${termbox2_src_SOURCE_DIR})
-target_link_libraries(termbox2 PUBLIC fmt)
+target_link_libraries(termbox2 PUBLIC fmt CLI11)
 
-add_executable(psmem app/psmem.cpp src/proc.cpp)
-target_compile_features(psmem PRIVATE cxx_std_26)
-target_link_libraries(psmem PRIVATE fmt termbox2 unordered_dense)
-setup_target_warnings_and_sanitizers(psmem)
+add_executable(mtop
+  app/mtop.cpp
+  src/conf.cpp
+  src/proc.cpp
+)
+target_compile_features(mtop PRIVATE cxx_std_26)
+target_link_libraries(mtop PRIVATE fmt termbox2 unordered_dense CLI11)
+setup_target_warnings_and_sanitizers(mtop)
 
 # copy compile_commands.json from the build dir to the source dir
 add_custom_target(copy_compile_commands ALL

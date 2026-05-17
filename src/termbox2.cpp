@@ -29,6 +29,8 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
 
     if (cur.y == tb_height()) break;
   }
-  while (cur.y != tb_height()) println_fmt(""); // clear to bottom of screen
-  tb_present();
+  if (!cli.batch) {
+    while (cur.y != tb_height()) println_fmt(""); // clear to bottom of screen
+    tb_present();
+  }    
 }

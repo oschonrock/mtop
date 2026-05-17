@@ -4,6 +4,7 @@
 #include "fmt/core.h"
 #include "proc.hpp"
 #include "termbox2.hpp"
+#include "conf.hpp"
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -12,15 +13,23 @@
 #include <ratio>
 #include <unistd.h>
 
-int main() {
+
+int main(int argc, char* argv[]) {
+
+  CLI::App app("Specialised disk sort for binary HIBP databases.");
+  define_options(app);
+  CLI11_PARSE(app, argc, argv);
+  
   try {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
     page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
     // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
 
-    tb_init();
-    tb_hide_cursor();
-    tb_clear();
+    if (!cli.batch) {
+      tb_init();
+      tb_hide_cursor();
+      tb_clear();
+    }      
 
     std::chrono::duration<double, std::milli> time_render{};
     tb_event event{};
@@ -55,8 +64,9 @@ int main() {
       start             = clk::now(); // timing render
 
       render(procs, gr_procs, time_compute, time_render);
-
+      
       time_render = std::chrono::duration<double, std::milli>{clk::now() - start};
+      if (cli.batch) break;
 
       using namespace std::chrono_literals;
       using std::chrono::duration_cast;
@@ -83,5 +93,7 @@ int main() {
   } catch (const std::exception& e) {
     fmt::println(stderr, "mtop: An unexpected error occured: {}", e.what());
   }
-  tb_shutdown();
+  if (!cli.batch) {
+    tb_shutdown();
+  }    
 }

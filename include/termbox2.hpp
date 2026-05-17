@@ -7,6 +7,7 @@
 #include <ratio>
 #include <utility>
 #include <vector>
+#include "conf.hpp"
 
 struct cursor {
   unsigned short x;
@@ -20,7 +21,12 @@ void print_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&
   char opbuf[512]; // format_to(char[],...) is safe as of fmtlib v11.0
   auto end = fmt::format_to(opbuf, fmtstr, std::forward<T>(args)...);
   // stamp out formatted string and keep track of cursor
-  for (auto it = opbuf; it != end; ++it) tb_set_cell(cur.x++, cur.y, *it, fg, bg);
+  if (cli.batch) {
+    *end = '\0';
+    fmt::print("{}", opbuf);
+  } else {
+    for (auto it = opbuf; it != end; ++it) tb_set_cell(cur.x++, cur.y, *it, fg, bg);
+  }    
 }
 
 template <typename... T>
@@ -32,7 +38,11 @@ template <typename... T>
 void println_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&&... args) {
   print_fmt(fg, bg, fmtstr, std::forward<T>(args)...);
   // wipe rest of line
-  for (int i = cur.x; i != tb_width(); ++i) tb_set_cell(cur.x++, cur.y, ' ', fg, bg);
+  if (cli.batch) {
+    fmt::println("");
+  } else {    
+    for (int i = cur.x; i != tb_width(); ++i) tb_set_cell(cur.x++, cur.y, ' ', fg, bg);
+  }    
   cur.x = 0;
   ++cur.y;
 }
