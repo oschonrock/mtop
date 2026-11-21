@@ -16,7 +16,7 @@
 
 int main(int argc, char* argv[]) {
 
-  CLI::App app("Specialised disk sort for binary HIBP databases.");
+  CLI::App app("Display accurate memory usage in a `top`-like manner.");
   define_options(app);
   CLI11_PARSE(app, argc, argv);
   
