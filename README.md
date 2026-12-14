@@ -6,7 +6,7 @@
 
 It provides a more meaningful view of how much physical memory processes actually consume by accounting for shared memory, rather than relying solely on Resident Set Size (RSS).
 
-Written in modern C++, `mtop` aims to deliver the accuracy and usefulness of `ps_mem` with significantly better execution speed and a much smaller memory footprint.
+Written in modern C++, `mtop` aims to deliver the accuracy and usefulness of `ps_mem` with significantly better execution speed and a much smaller memory footprint. It also provides an iteractive TUI which looks and behaves like `top`, hence the name. 
 
 The program itself typically uses only around **1 MiB of RAM**.
 
