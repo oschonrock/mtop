@@ -64,10 +64,3 @@ target_compile_features(mtop PRIVATE cxx_std_26)
 target_link_libraries(mtop PRIVATE fmt termbox2 unordered_dense CLI11)
 setup_target_warnings_and_sanitizers(mtop)
 
-# copy compile_commands.json from the build dir to the source dir
-add_custom_target(copy_compile_commands ALL
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different
-  "${CMAKE_BINARY_DIR}/compile_commands.json"
-  "${CMAKE_SOURCE_DIR}/compile_commands.json"
-  COMMENT "Copying compile_commands.json to source root"
-)
