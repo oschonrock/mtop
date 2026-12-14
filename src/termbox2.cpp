@@ -27,7 +27,7 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
                 proc_gr.shared / 1024.0, proc_gr.total_ram() / 1024.0, proc_gr.exe,
                 proc_gr.proc_count);
 
-    if (cur.y == tb_height()) break;
+    if (!cli.batch && cur.y == tb_height()) break;
   }
   if (!cli.batch) {
     while (cur.y != tb_height()) println_fmt(""); // clear to bottom of screen
