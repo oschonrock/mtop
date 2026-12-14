@@ -1,14 +1,16 @@
 # mtop
 
-**A fast, lightweight Linux process memory monitor written in C++.**
+**An interactive, lightweight Linux process memory monitor written in C++.**
 
-`mtop` is a process memory monitoring utility inspired by [ps_mem](https://github.com/pixelb/ps_mem).
+`mtop` is a `top`-style process memory monitor inspired by [ps_mem](https://github.com/pixelb/ps_mem).
 
-It provides a more meaningful view of how much physical memory processes actually consume by accounting for shared memory, rather than relying solely on Resident Set Size (RSS).
+Unlike `ps_mem`, which produces a static text report, `mtop` provides a full interactive terminal user interface (TUI), making it easy to explore process memory usage in real time.
 
-Written in modern C++, `mtop` aims to deliver the accuracy and usefulness of `ps_mem` with significantly better execution speed and a much smaller memory footprint. It also provides an iteractive TUI which looks and behaves like `top`, hence the name. 
+It combines more meaningful memory accounting using PSS (Proportional Set Size) with an efficient, keyboard-driven interface familiar to users of `top`.
 
-The program itself typically uses only around **1 MiB of RAM**.
+Written in modern C++, `mtop` is designed to be fast and lightweight, typically using only around **1 MiB of RAM**.
+
+The name says it all: **memory top**.
 
 ## Why mtop?
 
@@ -40,14 +42,16 @@ It also reads `SwapPss` to provide proportional swap accounting.
 
 ## Features
 
-- Interactive, top-like terminal interface.
-- Aggregates memory usage by executable.
-- Reports private and shared memory separately.
-- Uses PSS for proportional shared-memory accounting.
-- Handles private and shared HugeTLB memory separately.
-- Uses proportional swap accounting through `SwapPss`.
-- Batch mode for non-interactive use.
-- Lightweight implementation with a typical memory footprint of approximately 1 MiB.
+- **Interactive TUI:** A proper terminal interface inspired by `top`, rather than a static stdout report.
+- **Live process overview:** Explore process memory usage in an interactive, continuously updated display.
+- **Meaningful memory accounting:** Uses PSS to account proportionally for shared memory.
+- **Private and shared memory:** Separates memory usage into useful categories.
+- **Huge page accounting:** Handles private and shared HugeTLB memory separately.
+- **Proportional swap accounting:** Uses `SwapPss`.
+- **Process aggregation:** Groups memory usage by executable.
+- **Batch mode:** Supports non-interactive output for scripting.
+- **Lightweight:** Approximately 1 MiB of runtime memory usage.
+- **Fast:** Native C++ implementation with efficient `/proc` parsing and aggregation.
 
 ## Performance and implementation
 
