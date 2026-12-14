@@ -53,6 +53,31 @@ It also reads `SwapPss` to provide proportional swap accounting.
 - **Lightweight:** Approximately 1 MiB of runtime memory usage.
 - **Fast:** Native C++ implementation with efficient `/proc` parsing and aggregation.
 
+
+## Installation
+
+### Arch Linux
+
+`mtop` is available in the Arch User Repository (AUR) as **[`mtop-memory`](https://aur.archlinux.org/packages/mtop-memory)**.
+
+Using an AUR helper:
+
+```bash
+yay -S mtop-memory
+```
+
+Or build and install manually:
+
+```bash
+git clone https://aur.archlinux.org/mtop-memory.git
+cd mtop-memory
+makepkg -si
+```
+
+### Other Linux distributions
+
+You can build `mtop` from source using CMake. See the build instructions below.
+
 ## Performance and implementation
 
 `mtop` is written in C++26 rather than Python.
