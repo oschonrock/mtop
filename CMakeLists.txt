@@ -51,7 +51,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(termbox2_src)
 add_library(termbox2 STATIC src/termbox2.cpp)
-target_compile_features(termbox2 PRIVATE cxx_std_26)
+target_compile_features(termbox2 PRIVATE cxx_std_20)
 target_include_directories(termbox2 PUBLIC include ${termbox2_src_SOURCE_DIR})
 target_link_libraries(termbox2 PUBLIC fmt CLI11)
 
@@ -60,7 +60,7 @@ add_executable(mtop
   src/conf.cpp
   src/proc.cpp
 )
-target_compile_features(mtop PRIVATE cxx_std_26)
+target_compile_features(mtop PRIVATE cxx_std_20)
 target_link_libraries(mtop PRIVATE fmt termbox2 unordered_dense CLI11)
 setup_target_warnings_and_sanitizers(mtop)
 

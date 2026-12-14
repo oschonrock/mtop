@@ -1,5 +1,5 @@
-#include <algorithm>
 #include <cstdint>
+#include <numeric>
 #define TB_IMPL
 #include "proc.hpp"
 #include "termbox2.hpp"
@@ -13,10 +13,12 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
               gr_procs.size(), time_compute.count(), time_render.count());
 
   print_fmt("Total Memory used: ");
-  println_fmt(TB_DEFAULT | TB_BOLD, TB_DEFAULT, "{:.1f} MiB",
-              std::ranges::fold_left(procs, 0, [](std::uint32_t agg, const proc& p) {
-                return agg + p.total_ram();
-              }) / 1024.0);
+  println_fmt(
+      TB_DEFAULT | TB_BOLD, TB_DEFAULT, "{:.1f} MiB",
+      std::accumulate(procs.begin(), procs.end(), // NOLINT use C++20 non-ranges algorithm
+                      std::uint32_t{0},
+                      [](std::uint32_t agg, const proc& p) { return agg + p.total_ram(); }) /
+          1024.0);
 
   println_fmt("");
 
@@ -32,5 +34,5 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
   if (!cli.batch) {
     while (cur.y != tb_height()) println_fmt(""); // clear to bottom of screen
     tb_present();
-  }    
+  }
 }
