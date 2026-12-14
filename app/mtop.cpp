@@ -1,10 +1,10 @@
 #include "ankerl/unordered_dense.h"
+#include "conf.hpp"
 #include "fmt/base.h"
 #include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/core.h"
 #include "proc.hpp"
 #include "termbox2.hpp"
-#include "conf.hpp"
 #include <algorithm>
 #include <cassert>
 #include <chrono>
