@@ -64,3 +64,9 @@ target_compile_features(mtop PRIVATE cxx_std_26)
 target_link_libraries(mtop PRIVATE fmt termbox2 unordered_dense CLI11)
 setup_target_warnings_and_sanitizers(mtop)
 
+include(GNUInstallDirs)
+
+install(
+    TARGETS mtop
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
