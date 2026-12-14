@@ -80,7 +80,7 @@ You can build `mtop` from source using CMake. See the build instructions below.
 
 ## Performance and implementation
 
-`mtop` is written in C++26 rather than Python.
+`mtop` is written in C++20 rather than Python.
 
 The implementation is designed to minimise overhead when enumerating processes and parsing kernel memory statistics.
 
@@ -143,7 +143,7 @@ Running as root provides the most complete view.
 ### Requirements
 
 - Linux
-- C++26-compatible compiler
+- C++20-compatible compiler
 - CMake 3.16 or later
 - Git
 - Build tools
