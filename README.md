@@ -4,7 +4,7 @@
 
 `mtop` is a `top`-style process memory monitor inspired by [ps_mem](https://github.com/pixelb/ps_mem).
 
-Unlike `ps_mem`, which produces a static text report, `mtop` provides a full interactive terminal user interface (TUI), making it easy to explore process memory usage in real time.
+Unlike `ps_mem`, which produces a static text report, `mtop` provides a full interactive terminal user interface (TUI), making it easy to explore process memory usage in real time.  But it still has a "batch mode" with `-b` if you want to `grep` the output or similar.
 
 It combines more meaningful memory accounting using PSS (Proportional Set Size) with an efficient, keyboard-driven interface familiar to users of `top`.
 
