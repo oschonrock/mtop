@@ -9,17 +9,19 @@
 #include <cassert>
 #include <chrono>
 #include <csignal> // IWYU pragma: keep
+#include <cstdlib>
 #include <exception>
+#include <optional>
 #include <ratio>
 #include <unistd.h>
-
+#include <posix_regex.hpp>
 
 int main(int argc, char* argv[]) {
 
   CLI::App app("Display accurate memory usage in a `top`-like manner.");
   define_options(app);
   CLI11_PARSE(app, argc, argv);
-  
+
   try {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
     page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
@@ -29,23 +31,40 @@ int main(int argc, char* argv[]) {
       tb_init();
       tb_hide_cursor();
       tb_clear();
-    }      
+    }
+
+    std::vector<std::string> warnings;
+    warnings.reserve(5);
+    if (geteuid() != 0) {
+      warnings.emplace_back("You are not root, limited processes will be shown.");
+    }
+
+    std::optional<posix_regex> maybe_pattern;
+    if (!cli.regex_filter.empty()) {
+      posix_regex pattern(cli.regex_filter, cli.ignore_case);
+      if (pattern.ok()) {
+        maybe_pattern.emplace(std::move(pattern));
+      } else {        
+        warnings.push_back(fmt::format("Invalid regex pattern: '{}', ignoring", cli.regex_filter));
+      }
+    }
 
     std::chrono::duration<double, std::milli> time_render{};
-    tb_event event{};
-    bool stop = false;
+    tb_event                                  event{};
+    bool                                      stop = false;
     while (!stop) {
       using clk  = std::chrono::high_resolution_clock;
       auto start = clk::now();
 
       cur = {0, 0}; // start drawing back at top
 
-      if (geteuid() != 0) {
-        println_fmt(TB_YELLOW | TB_BOLD, TB_DEFAULT,
-                    "Warning: You are not root, limited processes will be shown.");
+      for (const std::string& warning: warnings) {
+        if (geteuid() != 0) {
+          println_fmt(TB_YELLOW | TB_BOLD, TB_DEFAULT, "{}", warning);
+        }
       }
-
-      auto procs = get_procs(); // update our list of procs
+      
+      auto procs = get_procs(maybe_pattern); // update our list of procs
 
       auto map = ankerl::unordered_dense::map<std::string, proc>{};
       map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
@@ -64,7 +83,7 @@ int main(int argc, char* argv[]) {
       start             = clk::now(); // timing render
 
       render(procs, gr_procs, time_compute, time_render);
-      
+
       time_render = std::chrono::duration<double, std::milli>{clk::now() - start};
       if (cli.batch) break;
 
@@ -95,5 +114,5 @@ int main(int argc, char* argv[]) {
   }
   if (!cli.batch) {
     tb_shutdown();
-  }    
+  }
 }

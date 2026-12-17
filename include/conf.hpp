@@ -4,6 +4,8 @@
 
 struct cli_config_t {
   bool batch;
+  std::string regex_filter;
+  bool ignore_case;
 };
 
 extern cli_config_t cli;

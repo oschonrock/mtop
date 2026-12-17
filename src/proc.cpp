@@ -1,18 +1,20 @@
-#include "fmt/base.h"
 #include "proc.hpp"
+#include "fmt/base.h"
 #include <algorithm>
 #include <cassert>
 #include <csignal> // IWYU pragma: keep
 #include <cstddef>
 #include <cstdint>
-#include <stdio.h> // NOLINT for ssize
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <re2/re2.h>
+#include <optional>
 #include <span>
-#include <string_view>
+#include <stdio.h> // NOLINT for ssize
 #include <string>
+#include <string_view>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -179,19 +181,25 @@ static std::string get_exe(std::size_t pid) {
   return qparse(bufsv);
 }
 
-std::vector<proc> get_procs() {
+std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern) {
   std::vector<proc> procs;
   procs.reserve(512); // reasonable default?
-  DIR*           dir = opendir("/proc");
+  DIR* dir = opendir("/proc");
+
   struct dirent* entry;                       // NOLINT uninitialized
   while ((entry = readdir(dir)) != nullptr) { // NOLINT not thread-safe
     if (entry->d_type == DT_DIR) {
-      if (const char fc = entry->d_name[0]; fc < '0' || fc > '9')
+      if (char fc = entry->d_name[0]; fc < '0' || fc > '9')
         continue; // all pid directories in /proc should start with a digit
 
       const auto  pid = qparse(entry->d_name);
+
       std::string exe = get_exe(pid);
       if (exe.empty()) continue; // kernel thread or deleted process
+
+      // if it doesn't match the user provided regex, then skip and don't do the hard work
+      if (maybe_pattern && !maybe_pattern->match(exe)) continue;
+
       auto& proc = procs.emplace_back(std::move(exe), pid);
       parse_smaps(proc);
     }

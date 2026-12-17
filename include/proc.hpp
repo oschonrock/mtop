@@ -2,10 +2,13 @@
 
 #include "fmt/core.h"
 #include "fmt/base.h"
+#include "re2/re2.h"
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+#include <posix_regex.hpp>
 
 // global: neeeds to be initialised at runtime
 extern std::uint32_t page_size_kb;
@@ -41,4 +44,4 @@ struct proc {
   }
 };
 
-std::vector<proc> get_procs();
+std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern);
