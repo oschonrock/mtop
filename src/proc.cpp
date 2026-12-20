@@ -9,7 +9,6 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
-#include <re2/re2.h>
 #include <optional>
 #include <span>
 #include <stdio.h> // NOLINT for ssize

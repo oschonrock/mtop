@@ -2,19 +2,19 @@
 
 #include "fmt/core.h"
 #include "fmt/base.h"
-#include "re2/re2.h"
 #include <cstdint>
 #include <optional>
+#include <posix_regex.hpp>
 #include <string>
 #include <utility>
 #include <vector>
-#include <posix_regex.hpp>
 
 // global: neeeds to be initialised at runtime
 extern std::uint32_t page_size_kb;
 
 struct proc {
   std::string exe;
+  std::string cmdline;
   int         pid;
 
   std::uint32_t priv = 0;
