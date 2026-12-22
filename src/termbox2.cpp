@@ -9,7 +9,7 @@ cursor cur{};
 
 void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, millis time_compute,
             millis time_render) {
-  if (cli.group_tasks) {
+  if (conf.group_tasks) {
     println_fmt("mtop - Tasks: {}, Groups: {}, Analyze: {:.1f} ms, Render: {:.1f} ms", procs.size(),
                 gr_procs.size(), time_compute.count(), time_render.count());
   } else {
@@ -27,15 +27,15 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
 
   println_fmt("");
 
-  if (cli.cmdline) {
+  if (conf.cmdline) {
     println_fmt(TB_DEFAULT | TB_REVERSE, TB_DEFAULT, "{:>10s} {:>10s} {:>10s}   {}", "PRIVATE",
                 "SHARED", "TOTAL", "CMDLINE");
   } else {
     println_fmt(TB_DEFAULT | TB_REVERSE, TB_DEFAULT, "{:>10s} {:>10s} {:>10s}   {}", "PRIVATE",
                 "SHARED", "TOTAL", "EXE");
   }
-  for (const auto& p: (cli.group_tasks ? gr_procs : procs)) {
-    if (cli.cmdline) {
+  for (const auto& p: (conf.group_tasks ? gr_procs : procs)) {
+    if (conf.cmdline) {
       println_fmt("{:10.1f} {:10.1f} {:10.1f}   {}", p.priv / 1024.0, p.shared / 1024.0,
                   p.total_ram() / 1024.0, p.cmdline);
     } else {
@@ -44,9 +44,9 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
                   p.proc_count, p.cmdline);
     }
 
-    if (!cli.batch && cur.y == tb_height()) break;
+    if (!conf.batch && cur.y == tb_height()) break;
   }
-  if (!cli.batch) {
+  if (!conf.batch) {
     while (cur.y != tb_height()) println_fmt(""); // clear to bottom of screen
     tb_present();
   }

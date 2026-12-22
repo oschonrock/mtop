@@ -2,7 +2,7 @@
 
 #include <CLI/CLI.hpp>
 
-struct cli_config_t {
+struct app_config_t {
   bool        batch = false;
   std::string regex_filter;
   bool        ignore_case = false;
@@ -12,7 +12,7 @@ struct cli_config_t {
   float       delay       = 2.0;
 };
 
-extern cli_config_t cli;
+extern app_config_t conf;
 
 void define_options(CLI::App& app);
 

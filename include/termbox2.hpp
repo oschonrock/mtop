@@ -22,7 +22,7 @@ void print_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&
   char opbuf[512]; // format_to(char[],...) is safe as of fmtlib v11.0
   auto fmt_res = fmt::format_to(opbuf, fmtstr, std::forward<T>(args)...);
   // stamp out formatted string and keep track of cursor
-  if (cli.batch) {
+  if (conf.batch) {
     *fmt_res.out = '\0'; // this is always safe, and truncates (ie writes the \0) at opbuf+511 at most
     fmt::print("{}", opbuf);
   } else {
@@ -41,7 +41,7 @@ template <typename... T>
 void println_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&&... args) {
   print_fmt(fg, bg, fmtstr, std::forward<T>(args)...);
   // wipe rest of line
-  if (cli.batch) {
+  if (conf.batch) {
     fmt::println("");
   } else {    
     for (int i = cur.x; i != tb_width(); ++i) tb_set_cell(cur.x++, cur.y, ' ', fg, bg);

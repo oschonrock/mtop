@@ -24,15 +24,15 @@ int main(int argc, char* argv[]) {
       std::make_shared<SpacedFormatter>()); // Apply custom formatter with extra \n for --help
   define_options(app);
   CLI11_PARSE(app, argc, argv);
-  if (cli.cmdline) cli.group_tasks = false;    // grouping makes no sense for cmdline display
-  if (cli.pid_filter) cli.group_tasks = false; // grouping makes no sense for a single process
+  if (conf.cmdline) conf.group_tasks = false;    // grouping makes no sense for cmdline display
+  if (conf.pid_filter) conf.group_tasks = false; // grouping makes no sense for a single process
 
   try {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
     page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
     // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
 
-    if (!cli.batch) {
+    if (!conf.batch) {
       tb_init();
       tb_hide_cursor();
       tb_clear();
@@ -45,12 +45,12 @@ int main(int argc, char* argv[]) {
     }
 
     std::optional<posix_regex> maybe_pattern;
-    if (!cli.regex_filter.empty()) {
-      posix_regex pattern(cli.regex_filter, cli.ignore_case);
+    if (!conf.regex_filter.empty()) {
+      posix_regex pattern(conf.regex_filter, conf.ignore_case);
       if (pattern.ok()) {
         maybe_pattern.emplace(std::move(pattern));
       } else {
-        warnings.push_back(fmt::format("Invalid regex pattern: '{}', ignoring", cli.regex_filter));
+        warnings.push_back(fmt::format("Invalid regex pattern: '{}', ignoring", conf.regex_filter));
       }
     }
 
@@ -69,10 +69,10 @@ int main(int argc, char* argv[]) {
         }
       }
 
-      auto procs = get_procs(maybe_pattern, cli.pid_filter, cli.cmdline); // update our list of procs
+      auto procs = get_procs(maybe_pattern, conf.pid_filter, conf.cmdline); // update our list of procs
 
       std::vector<proc> gr_procs;
-      if (cli.group_tasks) {
+      if (conf.group_tasks) {
         auto map = ankerl::unordered_dense::map<std::string, proc>{};
         map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
         for (const auto& proc: procs) {
@@ -94,12 +94,12 @@ int main(int argc, char* argv[]) {
       render(procs, gr_procs, time_compute, time_render);
 
       time_render = std::chrono::duration<double, std::milli>{clk::now() - start};
-      if (cli.batch) break;
+      if (conf.batch) break;
 
       using namespace std::chrono_literals;
       using std::chrono::duration_cast;
       using int_millis  = std::chrono::duration<int, std::milli>;
-      auto delay_millis = int_millis{static_cast<int>(cli.delay * 1000)};
+      auto delay_millis = int_millis{static_cast<int>(conf.delay * 1000)};
 
       auto delay_start = clk::now();
       for (auto delay_time = clk::now() - delay_start; delay_time < delay_millis && !stop;
@@ -122,7 +122,7 @@ int main(int argc, char* argv[]) {
   } catch (const std::exception& e) {
     fmt::println(stderr, "mtop: An unexpected error occured: {}", e.what());
   }
-  if (!cli.batch) {
+  if (!conf.batch) {
     tb_shutdown();
   }
 }
