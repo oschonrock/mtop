@@ -44,4 +44,4 @@ struct proc {
   }
 };
 
-std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern);
+std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, std::size_t pid_filter);

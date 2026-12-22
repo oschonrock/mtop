@@ -22,12 +22,12 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
 
   println_fmt("");
 
-  println_fmt(TB_DEFAULT | TB_REVERSE, TB_DEFAULT, "{:>10s} {:>10s} {:>10s}   {}", "PRIVATE",
-              "SHARED", "TOTAL", "COMMAND");
-  for (const auto& proc_gr: gr_procs) {
-    println_fmt("{:10.1f} {:10.1f} {:10.1f}   {} ({})", proc_gr.priv / 1024.0,
+  println_fmt(TB_DEFAULT | TB_REVERSE, TB_DEFAULT, "{:>10s} {:>10s} {:>10s}   {:35s} {}", "PRIVATE",
+              "SHARED", "TOTAL", "EXE", "CMDLINE");
+  for (const auto& proc_gr: (cli.group_tasks ? gr_procs : procs)) {
+    println_fmt("{:10.1f} {:10.1f} {:10.1f}   {:35} ({:2}) {}", proc_gr.priv / 1024.0,
                 proc_gr.shared / 1024.0, proc_gr.total_ram() / 1024.0, proc_gr.exe,
-                proc_gr.proc_count);
+                proc_gr.proc_count, proc_gr.cmdline);
 
     if (!cli.batch && cur.y == tb_height()) break;
   }

@@ -157,12 +157,13 @@ static void parse_smaps(proc& pr) {
 }
 
 [[maybe_unused]] static std::string get_cmdline(std::size_t pid) {
-  auto file = read_proc_file(pid, "cmdline");
+  auto file = std::string{read_proc_file(pid, "cmdline")};
   // some processes don't split by \0, so we space split as well
   // need to use a sv to specify a set of chars which include a \0
-  file = file.substr(0, std::min(file.find_first_of(std::string_view{": \0", 3}), file.size()));
-  file.remove_prefix(file.find_last_of('/') + 1);
-  return std::string{file};
+  // file = file.substr(0, std::min(file.find_first_of(std::string_view{"\0", 1}), file.size()));
+  std::replace(file.begin(), file.end(), '\0', ' ');
+  // file.remove_prefix(file.find_last_of('/') + 1);
+  return file;
 }
 
 static std::string get_exe(std::size_t pid) {
@@ -180,7 +181,7 @@ static std::string get_exe(std::size_t pid) {
   return qparse(bufsv);
 }
 
-std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern) {
+std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, std::size_t pid_filter) {
   std::vector<proc> procs;
   procs.reserve(512); // reasonable default?
   DIR* dir = opendir("/proc");
@@ -193,6 +194,9 @@ std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern) {
 
       const auto  pid = qparse(entry->d_name);
 
+      // if it doesn't match the user provided pid, then skip and don't do the hard work
+      if (pid_filter != 0 && pid != pid_filter) continue;
+
       std::string exe = get_exe(pid);
       if (exe.empty()) continue; // kernel thread or deleted process
 
@@ -200,6 +204,7 @@ std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern) {
       if (maybe_pattern && !maybe_pattern->match(exe)) continue;
 
       auto& proc = procs.emplace_back(std::move(exe), pid);
+      proc.cmdline = get_cmdline(pid);
       parse_smaps(proc);
     }
   }

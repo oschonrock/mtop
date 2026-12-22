@@ -11,14 +11,17 @@
 #include <csignal> // IWYU pragma: keep
 #include <cstdlib>
 #include <exception>
+#include <memory>
 #include <optional>
+#include <posix_regex.hpp>
 #include <ratio>
 #include <unistd.h>
-#include <posix_regex.hpp>
 
 int main(int argc, char* argv[]) {
 
   CLI::App app("Display accurate memory usage in a `top`-like manner.");
+  app.formatter(
+      std::make_shared<SpacedFormatter>()); // Apply custom formatter with extra \n for --help
   define_options(app);
   CLI11_PARSE(app, argc, argv);
 
@@ -44,7 +47,7 @@ int main(int argc, char* argv[]) {
       posix_regex pattern(cli.regex_filter, cli.ignore_case);
       if (pattern.ok()) {
         maybe_pattern.emplace(std::move(pattern));
-      } else {        
+      } else {
         warnings.push_back(fmt::format("Invalid regex pattern: '{}', ignoring", cli.regex_filter));
       }
     }
@@ -63,8 +66,8 @@ int main(int argc, char* argv[]) {
           println_fmt(TB_YELLOW | TB_BOLD, TB_DEFAULT, "{}", warning);
         }
       }
-      
-      auto procs = get_procs(maybe_pattern); // update our list of procs
+
+      auto procs = get_procs(maybe_pattern, cli.pid_filter); // update our list of procs
 
       auto map = ankerl::unordered_dense::map<std::string, proc>{};
       map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
@@ -89,10 +92,11 @@ int main(int argc, char* argv[]) {
 
       using namespace std::chrono_literals;
       using std::chrono::duration_cast;
-      using int_millis = std::chrono::duration<int, std::milli>;
+      using int_millis  = std::chrono::duration<int, std::milli>;
+      auto delay_millis = int_millis{static_cast<int>(cli.delay * 1000)};
 
       auto delay_start = clk::now();
-      for (auto delay_time = clk::now() - delay_start; delay_time < 1s && !stop;
+      for (auto delay_time = clk::now() - delay_start; delay_time < delay_millis && !stop;
            delay_time      = clk::now() - delay_start) {
         // sleep and react to events for remaining time
         auto peek_res = tb_peek_event(&event, duration_cast<int_millis>(delay_time).count());

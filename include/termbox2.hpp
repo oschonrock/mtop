@@ -1,13 +1,14 @@
 #pragma once
 
+#include "conf.hpp"
 #include "fmt/base.h"
 #include "proc.hpp"
 #include "termbox2.h"
 #include <chrono>
+#include <iterator>
 #include <ratio>
 #include <utility>
 #include <vector>
-#include "conf.hpp"
 
 struct cursor {
   unsigned short x;
@@ -19,14 +20,16 @@ extern cursor cur;
 template <typename... T>
 void print_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&&... args) {
   char opbuf[512]; // format_to(char[],...) is safe as of fmtlib v11.0
-  auto end = fmt::format_to(opbuf, fmtstr, std::forward<T>(args)...);
+  auto fmt_res = fmt::format_to(opbuf, fmtstr, std::forward<T>(args)...);
   // stamp out formatted string and keep track of cursor
   if (cli.batch) {
-    *end = '\0';
+    *fmt_res.out = '\0'; // this is always safe, and truncates (ie writes the \0) at opbuf+511 at most
     fmt::print("{}", opbuf);
   } else {
-    for (auto it = opbuf; it != end; ++it) tb_set_cell(cur.x++, cur.y, *it, fg, bg);
-  }    
+    // only print as wide as terminal
+    for (auto it = opbuf; it != fmt_res && it - opbuf != tb_width(); ++it)
+      tb_set_cell(cur.x++, cur.y, *it, fg, bg);
+  }
 }
 
 template <typename... T>
