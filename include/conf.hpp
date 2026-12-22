@@ -6,10 +6,10 @@ struct cli_config_t {
   bool        batch = false;
   std::string regex_filter;
   bool        ignore_case = false;
-  std::size_t pid_filter;
+  pid_t       pid_filter  = -1; // -1 is no filter
   bool        group_tasks = true;
-  bool        cmdline = false;
-  float       delay = 2.0;
+  bool        cmdline     = false;
+  float       delay       = 2.0;
 };
 
 extern cli_config_t cli;
@@ -18,7 +18,7 @@ void define_options(CLI::App& app);
 
 class SpacedFormatter : public CLI::Formatter {
 public:
-    std::string make_option(const CLI::Option* opt, bool is_positional) const override {
-        return CLI::Formatter::make_option(opt, is_positional) + "\n";
-    }
+  std::string make_option(const CLI::Option* opt, bool is_positional) const override {
+    return CLI::Formatter::make_option(opt, is_positional) + "\n";
+  }
 };

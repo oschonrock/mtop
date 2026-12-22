@@ -15,14 +15,15 @@ void define_options(CLI::App& app) {
                "Ignore case when matching by regular expression. The default is match case sensitively.");
 
   app.add_option("-p,--pid", cli.pid_filter,
-                 "Filter by process id. The default is to show all processes.");
+                 "Filter by process id. The default is to show all processes. Implies -G,--no-group.");
 
   app.add_flag("-g,--group,!-G,!--no-group", cli.group_tasks,
                "Enable or disable grouping of tasks. The default is to group tasks by executable name.");
 
   app.add_flag("-c,--cmdline", cli.cmdline,
                "Show full command line for each task. Implies -G,--no-group. "
-               "The default is show just the name of the excutable and to group tasks." );
+               "The default is show just the name of the excutable and to group tasks."
+               "When using this option any --regex is matched against the full command line.");
 
   app.add_option("-d,--delay", cli.delay,
                "Delay time for interactive display as a fractional number of seconds. Default is 2.0." );

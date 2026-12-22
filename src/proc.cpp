@@ -88,7 +88,7 @@ static constexpr std::uint32_t fnv1a(std::string_view s) {
 }
 
 static void parse_smaps(proc& pr) {
-  auto file = read_proc_file(pr.pid, "smaps_rollup");
+  auto file = read_proc_file(pr.pid, "smaps_rollup"); // expensive call! kernel has to walk memory maps
 
   std::uint32_t private_huge_kb = 0; // temp var
   std::uint32_t pss_kb          = 0; // temp var
@@ -156,20 +156,16 @@ static void parse_smaps(proc& pr) {
   pr.priv += private_huge_kb; // add after because pss does not a/c for huge pages
 }
 
-[[maybe_unused]] static std::string get_cmdline(std::size_t pid) {
+static std::string get_cmdline(std::size_t pid) {
   auto file = std::string{read_proc_file(pid, "cmdline")};
-  // some processes don't split by \0, so we space split as well
-  // need to use a sv to specify a set of chars which include a \0
-  // file = file.substr(0, std::min(file.find_first_of(std::string_view{"\0", 1}), file.size()));
-  std::replace(file.begin(), file.end(), '\0', ' ');
-  // file.remove_prefix(file.find_last_of('/') + 1);
+  std::ranges::replace(file, '\0', ' '); // rejoin the args with spaces
   return file;
 }
 
 static std::string get_exe(std::size_t pid) {
   char fn[50];
   char exe[200];
-  if (!proc_fname(pid, "exe", {fn, fn + ARRLEN(fn)})) return {};
+  if (!proc_fname(pid, "exe", fn)) return {};
   auto ln_size = readlink(fn, exe, ARRLEN(exe) - 1);
   if (ln_size < 0) return {};
   exe[ln_size] = '\0';
@@ -181,7 +177,8 @@ static std::string get_exe(std::size_t pid) {
   return qparse(bufsv);
 }
 
-std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, std::size_t pid_filter) {
+std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, pid_t pid_filter,
+                            bool display_cmdline) {
   std::vector<proc> procs;
   procs.reserve(512); // reasonable default?
   DIR* dir = opendir("/proc");
@@ -192,20 +189,23 @@ std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, std
       if (char fc = entry->d_name[0]; fc < '0' || fc > '9')
         continue; // all pid directories in /proc should start with a digit
 
-      const auto  pid = qparse(entry->d_name);
+      const auto pid = static_cast<pid_t>(qparse(entry->d_name));
 
       // if it doesn't match the user provided pid, then skip and don't do the hard work
-      if (pid_filter != 0 && pid != pid_filter) continue;
+      if (pid_filter != -1 && pid != pid_filter) continue;
 
       std::string exe = get_exe(pid);
       if (exe.empty()) continue; // kernel thread or deleted process
 
+      proc proc_tmp{std::move(exe), pid};
+      if (display_cmdline) {
+        proc_tmp.cmdline = get_cmdline(pid);
+      }
       // if it doesn't match the user provided regex, then skip and don't do the hard work
-      if (maybe_pattern && !maybe_pattern->match(exe)) continue;
+      if (maybe_pattern && !maybe_pattern->match(display_cmdline ? proc_tmp.cmdline : proc_tmp.exe)) continue;
 
-      auto& proc = procs.emplace_back(std::move(exe), pid);
-      proc.cmdline = get_cmdline(pid);
-      parse_smaps(proc);
+      procs.push_back(std::move(proc_tmp));
+      parse_smaps(procs.back()); // do the hard work
     }
   }
   closedir(dir);

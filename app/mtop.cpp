@@ -24,7 +24,8 @@ int main(int argc, char* argv[]) {
       std::make_shared<SpacedFormatter>()); // Apply custom formatter with extra \n for --help
   define_options(app);
   CLI11_PARSE(app, argc, argv);
-  if (cli.cmdline) cli.group_tasks = false; // grouping makes no sense for cmdline display
+  if (cli.cmdline) cli.group_tasks = false;    // grouping makes no sense for cmdline display
+  if (cli.pid_filter) cli.group_tasks = false; // grouping makes no sense for a single process
 
   try {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
@@ -68,7 +69,7 @@ int main(int argc, char* argv[]) {
         }
       }
 
-      auto procs = get_procs(maybe_pattern, cli.pid_filter); // update our list of procs
+      auto procs = get_procs(maybe_pattern, cli.pid_filter, cli.cmdline); // update our list of procs
 
       std::vector<proc> gr_procs;
       if (cli.group_tasks) {

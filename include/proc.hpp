@@ -1,11 +1,12 @@
 #pragma once
 
-#include "fmt/core.h"
 #include "fmt/base.h"
-#include <cstdint>
+#include "fmt/core.h"
+
 #include <optional>
 #include <posix_regex.hpp>
 #include <string>
+#include <sys/types.h>
 #include <utility>
 #include <vector>
 
@@ -44,4 +45,5 @@ struct proc {
   }
 };
 
-std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, std::size_t pid_filter);
+std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, pid_t pid_filter,
+                            bool display_cmdline);
