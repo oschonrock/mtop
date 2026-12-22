@@ -24,10 +24,8 @@ int main(int argc, char* argv[]) {
       std::make_shared<SpacedFormatter>()); // Apply custom formatter with extra \n for --help
   define_options(app);
   CLI11_PARSE(app, argc, argv);
-  fmt::println("{}", conf.group_tasks);
   if (conf.cmdline) conf.group_tasks = false;    // grouping makes no sense for cmdline display
   if (conf.pid_filter != -1) conf.group_tasks = false; // grouping makes no sense for a single process
-  fmt::println("{}", conf.group_tasks);
 
   try {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
