@@ -24,6 +24,7 @@ int main(int argc, char* argv[]) {
       std::make_shared<SpacedFormatter>()); // Apply custom formatter with extra \n for --help
   define_options(app);
   CLI11_PARSE(app, argc, argv);
+  if (cli.cmdline) cli.group_tasks = false; // grouping makes no sense for cmdline display
 
   try {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
@@ -69,19 +70,23 @@ int main(int argc, char* argv[]) {
 
       auto procs = get_procs(maybe_pattern, cli.pid_filter); // update our list of procs
 
-      auto map = ankerl::unordered_dense::map<std::string, proc>{};
-      map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
-      for (const auto& proc: procs) {
-        auto [it, inserted] = map.try_emplace(proc.exe, proc);
-        if (!inserted) it->second += proc;
-      }
-
       std::vector<proc> gr_procs;
-      gr_procs.reserve(map.size());
-      for (auto& p: map) gr_procs.push_back(std::move(p.second));
-      std::ranges::sort(gr_procs,
-                        [](const proc& a, const proc& b) { return a.total_ram() > b.total_ram(); });
+      if (cli.group_tasks) {
+        auto map = ankerl::unordered_dense::map<std::string, proc>{};
+        map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
+        for (const auto& proc: procs) {
+          auto [it, inserted] = map.try_emplace(proc.exe, proc);
+          if (!inserted) it->second += proc;
+        }
 
+        gr_procs.reserve(map.size());
+        for (auto& p: map) gr_procs.push_back(std::move(p.second));
+        std::ranges::sort(
+            gr_procs, [](const proc& a, const proc& b) { return a.total_ram() > b.total_ram(); });
+      } else {
+        std::ranges::sort(
+            procs, [](const proc& a, const proc& b) { return a.total_ram() > b.total_ram(); });
+      }
       auto time_compute = std::chrono::duration<double, std::milli>{clk::now() - start};
       start             = clk::now(); // timing render
 
