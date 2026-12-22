@@ -11,13 +11,13 @@
 #include <vector>
 
 struct cursor {
-  unsigned short x;
-  unsigned short y;
+  unsigned short x = 0;
+  unsigned short y = 0;
 
   constexpr void home() {
     x = 0;
-    y = 0;    
-  }    
+    y = 0;
+  }
 };
 
 extern cursor cur;
@@ -28,12 +28,13 @@ void print_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&
   auto fmt_res = fmt::format_to(opbuf, fmtstr, std::forward<T>(args)...);
   // stamp out formatted string and keep track of cursor
   if (conf.batch) {
-    *fmt_res.out = '\0'; // this is always safe, and truncates (ie writes the \0) at opbuf+511 at most
+    *fmt_res.out = '\0'; // always safe. truncates (ie writes the \0) at opbuf+511 at most
     fmt::print("{}", opbuf);
   } else {
     // only print as wide as terminal
-    for (auto it = opbuf; it != fmt_res && it - opbuf != tb_width(); ++it)
+    for (auto it = opbuf; it != fmt_res.out && it - opbuf != tb_width(); ++it) {
       tb_set_cell(cur.x++, cur.y, *it, fg, bg);
+    }
   }
 }
 
@@ -48,9 +49,9 @@ void println_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, 
   // wipe rest of line
   if (conf.batch) {
     fmt::println("");
-  } else {    
+  } else {
     for (int i = cur.x; i != tb_width(); ++i) tb_set_cell(cur.x++, cur.y, ' ', fg, bg);
-  }    
+  }
   cur.x = 0;
   ++cur.y;
 }
