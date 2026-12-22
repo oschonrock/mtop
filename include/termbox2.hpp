@@ -13,6 +13,11 @@
 struct cursor {
   unsigned short x;
   unsigned short y;
+
+  constexpr void home() {
+    x = 0;
+    y = 0;    
+  }    
 };
 
 extern cursor cur;
