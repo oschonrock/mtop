@@ -11,7 +11,7 @@ struct app_config_t {
   pid_t       pid_filter  = -1; // -1 is no filter
   bool        group_tasks = true;
   bool        cmdline     = false;
-  float       delay       = 2.0;
+  double      delay       = 2.0;
 };
 
 extern app_config_t conf;

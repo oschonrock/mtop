@@ -93,10 +93,6 @@ int main(int argc, char* argv[]) {
       std::chrono::duration<double>(conf.delay));
 
   try {
-    assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
-    page_size_kb = static_cast<std::size_t>(sysconf(_SC_PAGE_SIZE)) / 1024;
-    // fmt::println("terminal size={}x{}", window_size.ws_col, window_size.ws_row);
-
     if (!conf.batch) {
       tb_init();
       tb_hide_cursor();

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "fmt/base.h"
-#include "fmt/core.h"
+#include "fmt/format.h"
 
 #include <cstdint>
 #include <optional>
@@ -11,13 +10,10 @@
 #include <utility>
 #include <vector>
 
-// global: neeeds to be initialised at runtime
-extern std::uint32_t page_size_kb;
-
 struct proc {
   std::string exe;
   std::string cmdline;
-  int         pid;
+  pid_t       pid;
 
   std::uint32_t priv = 0;
 
@@ -30,7 +26,7 @@ struct proc {
 
   proc(std::string exe_, int pid_) : exe{std::move(exe_)}, pid{pid_} {};
 
-  [[nodiscard]] std::uint32_t total_ram() const { return priv + shared; }
+  [[nodiscard]] std::uint32_t total_ram() const noexcept { return priv + shared; }
 
   proc& operator+=(const proc& other) {
     priv += other.priv;

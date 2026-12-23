@@ -21,9 +21,6 @@
 #include <utility>
 #include <vector>
 
-// global: neeeds to be initialised at runtime
-std::uint32_t page_size_kb;
-
 static bool is_uppercase(char c) { return c >= 'A' && c <= 'Z'; }
 
 static std::string_view ltrim(std::string_view sv) {

@@ -18,8 +18,9 @@ void define_options(CLI::App& app) {
       "Ignore case when matching by regular expression. The default is match case sensitively.");
 
   app.add_option(
-      "-p,--pid", conf.pid_filter,
-      "Filter by process id. The default is to show all processes. Implies -G,--no-group.");
+         "-p,--pid", conf.pid_filter,
+         "Filter by process id. The default is to show all processes. Implies -G,--no-group.")
+      ->check(CLI::PositiveNumber); // pid=0 is not sensible on linux
 
   app.add_flag(
       "-g,--group,!-G,!--no-group", conf.group_tasks,
@@ -27,10 +28,11 @@ void define_options(CLI::App& app) {
 
   app.add_flag("-c,--cmdline", conf.cmdline,
                "Show full command line for each task. Implies -G,--no-group. "
-               "The default is show just the name of the excutable and to group tasks. "
+               "The default is show just the name of the executable and to group tasks. "
                "When using this option any --regex is matched against the full command line.");
 
-  app.add_option(
-      "-d,--delay", conf.delay,
-      "Delay time for interactive display as a fractional number of seconds. Default is 2.0.");
+  app.add_option("-d,--delay", conf.delay,
+                 "Delay time for interactive display as a fractional number of seconds.")
+      ->capture_default_str()
+      ->check(CLI::NonNegativeNumber);
 }
