@@ -21,6 +21,22 @@
 #include <utility>
 #include <vector>
 
+[[nodiscard]] std::optional<posix_regex> compile_regex_filter(std::string               pattern_str,
+                                                              bool                      ignore_case,
+                                                              std::vector<std::string>& warnings) {
+  if (pattern_str.empty()) {
+    return std::nullopt;
+  }
+
+  posix_regex pattern(pattern_str, ignore_case);
+  if (!pattern.ok()) {
+    warnings.push_back(fmt::format("Invalid regex pattern: '{}', ignoring", pattern_str));
+    return std::nullopt;
+  }
+
+  return pattern; // implicitly moves into std::optional<posix_regex>
+}
+
 [[nodiscard]] std::vector<proc> group_and_sort_procs(std::vector<proc>& p, bool group_tasks) {
   if (!group_tasks) {
     std::ranges::sort(p, std::ranges::greater{}, &proc::total_ram);
@@ -96,17 +112,9 @@ int main(int argc, char* argv[]) {
       warnings.emplace_back("You are not root, limited processes will be shown.");
     }
 
-    std::optional<posix_regex> maybe_pattern;
-    if (!conf.regex_filter.empty()) {
-      posix_regex pattern(conf.regex_filter, conf.ignore_case);
-      if (pattern.ok()) {
-        maybe_pattern.emplace(std::move(pattern));
-      } else {
-        warnings.push_back(fmt::format("Invalid regex pattern: '{}', ignoring", conf.regex_filter));
-      }
-    }
+    const auto maybe_pattern = compile_regex_filter(conf.regex_filter, conf.ignore_case, warnings);
 
-    std::chrono::duration<double, std::milli> render_time{};
+    std::chrono::duration<double, std::milli> render_time{}; // will show zero for first frame
     for (bool running = true; running;) {
       auto frame_start = clk::now();
       cur.home(); // start drawing back at top
