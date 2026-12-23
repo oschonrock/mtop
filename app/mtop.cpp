@@ -17,15 +17,63 @@
 #include <ratio>
 #include <unistd.h>
 
+void group_and_sort_procs(std::vector<proc>& procs, std::vector<proc>& gr_procs) {
+  if (conf.group_tasks) {
+    auto map = ankerl::unordered_dense::map<std::string, proc>{};
+    map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
+    for (const auto& proc: procs) {
+      auto [it, inserted] = map.try_emplace(proc.exe, proc);
+      if (!inserted) it->second += proc;
+    }
+
+    gr_procs.reserve(map.size());
+    for (auto& p: map) gr_procs.push_back(std::move(p.second));
+    std::ranges::sort(gr_procs,
+                      [](const proc& a, const proc& b) { return a.total_ram() > b.total_ram(); });
+  } else {
+    std::ranges::sort(procs,
+                      [](const proc& a, const proc& b) { return a.total_ram() > b.total_ram(); });
+  }
+}
+
+using clk = std::chrono::high_resolution_clock;
+
+bool wait_and_poll_keyboard(clk::time_point frame_start, std::chrono::milliseconds delay_time) {
+  using namespace std::chrono_literals;
+  using std::chrono::duration_cast;
+  using std::chrono::milliseconds;
+
+  const auto deadline = frame_start + delay_time;
+
+  tb_event event{};
+  // poll key events at least enough times to drain all buffered key events
+  for (int peek_res = TB_OK; peek_res == TB_OK || clk::now() < deadline;) {
+    const auto remaining = std::max(0ms, duration_cast<milliseconds>(deadline - clk::now()));
+    peek_res             = tb_peek_event(&event, static_cast<int>(remaining.count()));
+    if (peek_res == TB_OK && event.type == TB_EVENT_KEY) {
+      switch (event.ch) {
+      case 'q':
+        return false;
+        break;
+      default:
+        break; // ignore
+      }
+    }
+  }
+  return true;
+}
+
 int main(int argc, char* argv[]) {
 
   CLI::App app("Display accurate memory usage in a `top`-like manner.");
-  app.formatter(
-      std::make_shared<SpacedFormatter>()); // Apply custom formatter with extra \n for --help
+  app.formatter(std::make_shared<SpacedFormatter>());
   define_options(app);
   CLI11_PARSE(app, argc, argv);
   if (conf.cmdline) conf.group_tasks = false; // grouping makes no sense for cmdline display
-  if (conf.pid_filter != -1) conf.group_tasks = false; // grouping makes no sense for a single proc
+  if (conf.pid_filter != -1) conf.group_tasks = false; // or for a single proc
+
+  const auto delay_time = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::duration<double>(conf.delay));
 
   try {
     assert(sysconf(_SC_PAGESIZE) % 1024 == 0); // always true for linux
@@ -54,13 +102,9 @@ int main(int argc, char* argv[]) {
       }
     }
 
-    std::chrono::duration<double, std::milli> time_render{};
-    tb_event                                  event{};
-    bool                                      stop = false;
-    while (!stop) {
-      using clk  = std::chrono::high_resolution_clock;
-      auto start = clk::now();
-
+    std::chrono::duration<double, std::milli> render_time{};
+    for (bool running = true; running;) {
+      auto frame_start = clk::now();
       cur.home(); // start drawing back at top
 
       for (const std::string& warning: warnings) {
@@ -69,55 +113,19 @@ int main(int argc, char* argv[]) {
         }
       }
 
+      const auto compute_start = clk::now();
       auto procs = get_procs(maybe_pattern, conf.pid_filter, conf.cmdline); // update list of procs
-
       std::vector<proc> gr_procs;
-      if (conf.group_tasks) {
-        auto map = ankerl::unordered_dense::map<std::string, proc>{};
-        map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
-        for (const auto& proc: procs) {
-          auto [it, inserted] = map.try_emplace(proc.exe, proc);
-          if (!inserted) it->second += proc;
-        }
+      group_and_sort_procs(procs, gr_procs);
+      auto compute_time = std::chrono::duration<double, std::milli>{clk::now() - compute_start};
 
-        gr_procs.reserve(map.size());
-        for (auto& p: map) gr_procs.push_back(std::move(p.second));
-        std::ranges::sort(
-            gr_procs, [](const proc& a, const proc& b) { return a.total_ram() > b.total_ram(); });
-      } else {
-        std::ranges::sort(
-            procs, [](const proc& a, const proc& b) { return a.total_ram() > b.total_ram(); });
-      }
-      auto time_compute = std::chrono::duration<double, std::milli>{clk::now() - start};
-      start             = clk::now(); // timing render
+      const auto render_start = clk::now();
+      render(procs, gr_procs, compute_time, render_time);
+      render_time = std::chrono::duration<double, std::milli>{clk::now() - render_start};
 
-      render(procs, gr_procs, time_compute, time_render);
-
-      time_render = std::chrono::duration<double, std::milli>{clk::now() - start};
       if (conf.batch) break;
 
-      using namespace std::chrono_literals;
-      using std::chrono::duration_cast;
-      using int_millis  = std::chrono::duration<int, std::milli>;
-      auto delay_millis = int_millis{static_cast<int>(conf.delay * 1000)};
-
-      auto delay_start = clk::now();
-      for (auto delay_time = clk::now() - delay_start; delay_time < delay_millis && !stop;
-           delay_time      = clk::now() - delay_start) {
-        // sleep and react to events for remaining time
-        auto peek_res = tb_peek_event(&event, duration_cast<int_millis>(delay_time).count());
-        if (peek_res == 0) {
-          if (event.type == TB_EVENT_KEY) {
-            switch (event.ch) {
-            case 'q':
-              stop = true;
-              break;
-            default:
-              break; // ignore
-            }
-          }
-        }
-      }
+      running = wait_and_poll_keyboard(frame_start, delay_time);
     }
   } catch (const std::exception& e) {
     if (!conf.batch) {
