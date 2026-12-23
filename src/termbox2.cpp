@@ -39,9 +39,8 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
       println_fmt("{:10.1f} {:10.1f} {:10.1f}   {}", p.priv / 1024.0, p.shared / 1024.0,
                   p.total_ram() / 1024.0, p.cmdline);
     } else {
-      println_fmt("{:10.1f} {:10.1f} {:10.1f}   {} ({})", p.priv / 1024.0,
-                  p.shared / 1024.0, p.total_ram() / 1024.0, p.exe,
-                  p.proc_count, p.cmdline);
+      println_fmt("{:10.1f} {:10.1f} {:10.1f}   {} ({})", p.priv / 1024.0, p.shared / 1024.0,
+                  p.total_ram() / 1024.0, p.exe, p.proc_count, p.cmdline);
     }
 
     if (!conf.batch && cur.y == tb_height()) break;

@@ -27,7 +27,8 @@ static bool is_uppercase(char c) { return c >= 'A' && c <= 'Z'; }
 
 static std::string_view ltrim(std::string_view sv) {
   sv.remove_prefix(std::min(sv.find_first_not_of(' '), sv.size()));
-  return sv;}
+  return sv;
+}
 
 static std::string_view nextline(std::string_view sv) {
   sv.remove_prefix(std::min(sv.find_first_of('\n') + 1, sv.size()));
@@ -87,7 +88,8 @@ static constexpr std::uint32_t fnv1a(std::string_view s) {
 }
 
 static void parse_smaps(proc& pr) {
-  auto file = read_proc_file(pr.pid, "smaps_rollup"); // expensive call! kernel has to walk memory maps
+  auto file =
+      read_proc_file(pr.pid, "smaps_rollup"); // expensive call! kernel has to walk memory maps
 
   std::uint32_t private_huge_kb = 0; // temp var
   std::uint32_t pss_kb          = 0; // temp var
@@ -198,14 +200,15 @@ std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, pid
       if (pid_filter != -1 && pid != pid_filter) continue;
 
       std::string exe = get_exe(pid); // prefer exe to comm as better grouping for mtop
-      if (exe.empty()) continue; // kernel thread or deleted process
+      if (exe.empty()) continue;      // kernel thread or deleted process
 
       proc proc_tmp{std::move(exe), pid};
       if (display_cmdline) {
         proc_tmp.cmdline = get_cmdline(pid);
       }
       // if it doesn't match the user provided regex, then skip and don't do the hard work
-      if (maybe_pattern && !maybe_pattern->match(display_cmdline ? proc_tmp.cmdline : proc_tmp.exe)) continue;
+      if (maybe_pattern && !maybe_pattern->match(display_cmdline ? proc_tmp.cmdline : proc_tmp.exe))
+        continue;
 
       procs.push_back(std::move(proc_tmp));
       parse_smaps(procs.back()); // do the hard work
