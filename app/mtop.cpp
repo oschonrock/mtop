@@ -3,8 +3,10 @@
 #include "fmt/base.h"
 #include "fmt/chrono.h" // IWYU pragma: keep
 #include "fmt/core.h"
+#include "fmt/format.h"
 #include "proc.hpp"
 #include "termbox2.hpp"
+#include <CLI/CLI.hpp>
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -16,6 +18,8 @@
 #include <posix_regex.hpp>
 #include <ratio>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 void group_and_sort_procs(std::vector<proc>& procs, std::vector<proc>& gr_procs) {
   if (conf.group_tasks) {

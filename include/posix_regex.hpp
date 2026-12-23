@@ -10,7 +10,7 @@ public:
                 REG_NOSUB;     //  boolean match only(faster, less RAM);
     if (ignore_case) flags |= REG_ICASE;
 
-    int rc = regcomp(&re_, pattern.c_str(), flags);
+    const int rc = regcomp(&re_, pattern.c_str(), flags);
     valid_ = (rc == 0);
   }
 
@@ -18,13 +18,24 @@ public:
     if (valid_) regfree(&re_);
   }
 
-  // Non-copyable, movable
+  // Non-copyable
   posix_regex(const posix_regex&)            = delete;
   posix_regex& operator=(const posix_regex&) = delete;
+
+  // movable
   posix_regex(posix_regex&& other) noexcept : re_(other.re_), valid_(other.valid_) {
     other.valid_ = false;
   }
-
+  posix_regex& operator=(posix_regex&& other) noexcept {
+    if (this != &other) {
+      if (valid_) regfree(&re_);
+      re_          = other.re_;
+      valid_       = other.valid_;
+      other.valid_ = false;
+    }
+    return *this;
+  }
+  
   [[nodiscard]] bool ok() const noexcept { return valid_; }
 
   // Note: regexec requires a null-terminated const char* (std::string::c_str())

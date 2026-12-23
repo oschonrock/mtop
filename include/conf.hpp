@@ -1,6 +1,8 @@
 #pragma once
 
 #include <CLI/CLI.hpp>
+#include <string>
+#include <sys/types.h>
 
 struct app_config_t {
   bool        batch = false;

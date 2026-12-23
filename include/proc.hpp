@@ -3,6 +3,7 @@
 #include "fmt/base.h"
 #include "fmt/core.h"
 
+#include <cstdint>
 #include <optional>
 #include <posix_regex.hpp>
 #include <string>
