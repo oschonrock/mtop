@@ -1,4 +1,5 @@
 #include "conf.hpp"
+#include <CLI/CLI.hpp>
 
 app_config_t conf;
 

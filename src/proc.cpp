@@ -1,5 +1,6 @@
 #include "proc.hpp"
 #include "fmt/base.h"
+#include "posix_regex.hpp"
 #include <algorithm>
 #include <cassert>
 #include <csignal> // IWYU pragma: keep
@@ -14,6 +15,7 @@
 #include <stdio.h> // NOLINT for ssize
 #include <string>
 #include <string_view>
+#include <sys/types.h>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -191,7 +193,7 @@ std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, pid
   struct dirent* entry;                       // NOLINT uninitialized
   while ((entry = readdir(dir)) != nullptr) { // NOLINT not thread-safe
     if (entry->d_type == DT_DIR) {
-      if (char fc = entry->d_name[0]; fc < '0' || fc > '9')
+      if (const char fc = entry->d_name[0]; fc < '0' || fc > '9')
         continue; // all pid directories in /proc should start with a digit
 
       const auto pid = static_cast<pid_t>(qparse(entry->d_name));

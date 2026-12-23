@@ -1,9 +1,10 @@
+#include "conf.hpp"
+#include "proc.hpp"
 #include <cstdint>
 #include <numeric>
-#define TB_IMPL
-#include "proc.hpp"
-#include "termbox2.hpp"
 #include <vector>
+#define TB_IMPL
+#include "termbox2.hpp"
 
 cursor cur{};
 
