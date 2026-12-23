@@ -85,7 +85,7 @@ bool wait_and_poll_keyboard(clk::time_point frame_start, std::chrono::millisecon
 
 int main(int argc, char* argv[]) {
 
-  CLI::App app("Display accurate memory usage in a `top`-like manner.");
+  CLI::App app("Display accurate memory usage using `/proc/<pid>/smaps_rollup` in a `top`-like manner.");
   app.formatter(std::make_shared<SpacedFormatter>());
   define_options(app);
   CLI11_PARSE(app, argc, argv);
