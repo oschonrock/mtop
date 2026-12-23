@@ -1,7 +1,7 @@
 #pragma once
 
 #include "conf.hpp"
-#include "fmt/base.h"
+#include "fmt/format.h"
 #include "proc.hpp"
 #include "termbox2.h"
 #include <chrono>
@@ -32,7 +32,7 @@ void print_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, T&
     fmt::print("{}", opbuf);
   } else {
     // only print as wide as terminal
-    for (auto it = opbuf; it != fmt_res.out && it - opbuf != tb_width(); ++it) {
+    for (auto it = opbuf; it != fmt_res.out && it - opbuf < tb_width(); ++it) {
       tb_set_cell(cur.x++, cur.y, *it, fg, bg);
     }
   }
@@ -50,7 +50,7 @@ void println_fmt(uintattr_t fg, uintattr_t bg, fmt::format_string<T...> fmtstr, 
   if (conf.batch) {
     fmt::println("");
   } else {
-    for (int i = cur.x; i != tb_width(); ++i) tb_set_cell(cur.x++, cur.y, ' ', fg, bg);
+    for (int i = cur.x; i < tb_width(); ++i) tb_set_cell(cur.x++, cur.y, ' ', fg, bg);
   }
   cur.x = 0;
   ++cur.y;

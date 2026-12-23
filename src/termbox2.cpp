@@ -22,7 +22,7 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
   println_fmt(
       TB_DEFAULT | TB_BOLD, TB_DEFAULT, "{:.1f} MiB",
       std::accumulate(procs.begin(), procs.end(), // NOLINT use C++20 non-ranges algorithm
-                      std::uint32_t{0},
+                      std::uint64_t{0}, // shared memory can get bigger than physical RAM
                       [](std::uint32_t agg, const proc& p) { return agg + p.total_ram(); }) /
           1024.0);
 
@@ -41,13 +41,13 @@ void render(const std::vector<proc>& procs, const std::vector<proc>& gr_procs, m
                   p.total_ram() / 1024.0, p.cmdline);
     } else {
       println_fmt("{:10.1f} {:10.1f} {:10.1f}   {} ({})", p.priv / 1024.0, p.shared / 1024.0,
-                  p.total_ram() / 1024.0, p.exe, p.proc_count, p.cmdline);
+                  p.total_ram() / 1024.0, p.exe, p.proc_count);
     }
 
-    if (!conf.batch && cur.y == tb_height()) break;
+    if (!conf.batch && cur.y >= tb_height()) break;
   }
   if (!conf.batch) {
-    while (cur.y != tb_height()) println_fmt(""); // clear to bottom of screen
+    while (cur.y < tb_height()) println_fmt(""); // clear to bottom of screen
     tb_present();
   }
 }
