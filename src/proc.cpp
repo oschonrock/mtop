@@ -27,8 +27,7 @@ static bool is_uppercase(char c) { return c >= 'A' && c <= 'Z'; }
 
 static std::string_view ltrim(std::string_view sv) {
   sv.remove_prefix(std::min(sv.find_first_not_of(' '), sv.size()));
-  return sv;
-}
+  return sv;}
 
 static std::string_view nextline(std::string_view sv) {
   sv.remove_prefix(std::min(sv.find_first_of('\n') + 1, sv.size()));
@@ -68,7 +67,7 @@ static const char* proc_fname(std::size_t pid, std::string_view dirname, std::sp
 
 static std::string_view read_proc_file(std::size_t pid, std::string_view dirname) {
   char fn[50]; // avoid allocations during format
-  if (!proc_fname(pid, dirname, {fn, fn + ARRLEN(fn)})) return {};
+  if (!proc_fname(pid, dirname, fn)) return {};
   const int fd = open(fn, O_CLOEXEC, O_RDONLY);
   if (fd < 0) return {};
   const ssize_t len = read(fd, filebuf, ARRLEN(filebuf));
@@ -162,7 +161,7 @@ static std::string get_cmdline(std::size_t pid) {
   return file;
 }
 
-static std::string get_exe(std::size_t pid) {
+[[maybe_unused]] static std::string get_exe(std::size_t pid) {
   char fn[50];
   char exe[200];
   if (!proc_fname(pid, "exe", fn)) return {};
@@ -170,6 +169,10 @@ static std::string get_exe(std::size_t pid) {
   if (ln_size < 0) return {};
   exe[ln_size] = '\0';
   return {basename(exe)}; // NOLINT not thread safe
+}
+
+[[maybe_unused]] static std::string get_comm(std::size_t pid) {
+  return std::string{read_proc_file(pid, "comm")};
 }
 
 [[maybe_unused]] static std::uint32_t get_our_pid() {
@@ -194,7 +197,7 @@ std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, pid
       // if it doesn't match the user provided pid, then skip and don't do the hard work
       if (pid_filter != -1 && pid != pid_filter) continue;
 
-      std::string exe = get_exe(pid);
+      std::string exe = get_exe(pid); // prefer exe to comm as better grouping for mtop
       if (exe.empty()) continue; // kernel thread or deleted process
 
       proc proc_tmp{std::move(exe), pid};
