@@ -21,23 +21,23 @@
 #include <utility>
 #include <vector>
 
-void group_and_sort_procs(std::vector<proc>& procs, std::vector<proc>& gr_procs) {
-  if (conf.group_tasks) {
-    auto map = ankerl::unordered_dense::map<std::string, proc>{};
-    map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
-    for (const auto& proc: procs) {
-      auto [it, inserted] = map.try_emplace(proc.exe, proc);
-      if (!inserted) it->second += proc;
-    }
-
-    gr_procs.reserve(map.size());
-    for (auto& p: map) gr_procs.push_back(std::move(p.second));
-    std::ranges::sort(gr_procs,
-                      [](const proc& a, const proc& b) { return a.total_ram() > b.total_ram(); });
-  } else {
-    std::ranges::sort(procs,
-                      [](const proc& a, const proc& b) { return a.total_ram() > b.total_ram(); });
+[[nodiscard]] std::vector<proc> group_and_sort_procs(std::vector<proc>& p, bool group_tasks) {
+  if (!group_tasks) {
+    std::ranges::sort(p, std::ranges::greater{}, &proc::total_ram);
+    return {}; // zero heap allocations
   }
+
+  auto map = ankerl::unordered_dense::map<std::string, proc>{};
+  map.reserve(p.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
+  for (const auto& proc: p) {
+    auto [it, inserted] = map.try_emplace(proc.exe, proc);
+    if (!inserted) it->second += proc;
+  }
+  std::vector<proc> gr_procs;
+  gr_procs.reserve(map.size());
+  for (auto& [_, proc]: map) gr_procs.push_back(std::move(proc));
+  std::ranges::sort(gr_procs, std::ranges::greater{}, &proc::total_ram);
+  return gr_procs;
 }
 
 using clk = std::chrono::high_resolution_clock;
@@ -118,9 +118,8 @@ int main(int argc, char* argv[]) {
       }
 
       const auto compute_start = clk::now();
-      auto procs = get_procs(maybe_pattern, conf.pid_filter, conf.cmdline); // update list of procs
-      std::vector<proc> gr_procs;
-      group_and_sort_procs(procs, gr_procs);
+      auto       procs         = get_procs(maybe_pattern, conf.pid_filter, conf.cmdline);
+      auto       gr_procs      = group_and_sort_procs(procs, conf.group_tasks);
       auto compute_time = std::chrono::duration<double, std::milli>{clk::now() - compute_start};
 
       const auto render_start = clk::now();
