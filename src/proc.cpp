@@ -2,7 +2,6 @@
 #include "fmt/base.h"
 #include "posix_regex.hpp"
 #include <algorithm>
-#include <cassert>
 #include <csignal> // IWYU pragma: keep
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +9,8 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <iterator>
+#include <linux/limits.h>
 #include <optional>
 #include <span>
 #include <stdio.h> // NOLINT for ssize
@@ -22,8 +23,6 @@
 
 // global: neeeds to be initialised at runtime
 std::uint32_t page_size_kb;
-
-#define ARRLEN(arr) (sizeof(arr) / sizeof((arr)[0]))
 
 static bool is_uppercase(char c) { return c >= 'A' && c <= 'Z'; }
 
@@ -71,9 +70,9 @@ static const char* proc_fname(std::size_t pid, std::string_view dirname, std::sp
 static std::string_view read_proc_file(std::size_t pid, std::string_view dirname) {
   char fn[50]; // avoid allocations during format
   if (!proc_fname(pid, dirname, fn)) return {};
-  const int fd = open(fn, O_CLOEXEC, O_RDONLY);
+  const int fd = open(fn, O_CLOEXEC | O_RDONLY);
   if (fd < 0) return {};
-  const ssize_t len = read(fd, filebuf, ARRLEN(filebuf));
+  const ssize_t len = read(fd, filebuf, std::size(filebuf));
   close(fd);
   if (len < 0) return {};
   return {filebuf, filebuf + len};
@@ -89,12 +88,12 @@ static constexpr std::uint32_t fnv1a(std::string_view s) {
   return hash;
 }
 
-static void parse_smaps(proc& pr) {
-  auto file =
-      read_proc_file(pr.pid, "smaps_rollup"); // expensive call! kernel has to walk memory maps
+static bool parse_smaps(proc& pr) {
+  auto file = read_proc_file(pr.pid, "smaps_rollup"); // expensive, kernel has to walk memory maps
+  if (file.empty()) return false;
 
-  std::uint32_t private_huge_kb = 0; // temp var
-  std::uint32_t pss_kb          = 0; // temp var
+  std::uint32_t private_huge_kb = 0;
+  std::uint32_t pss_kb          = 0;
 
   while (!file.empty()) {
     if (!is_uppercase(file[0])) {
@@ -102,8 +101,12 @@ static void parse_smaps(proc& pr) {
       continue;
     }
     auto colon = file.find(':');
-    auto key   = file.substr(0, colon);
-    auto val   = ltrim(file.substr(colon + 1)); // only parse in selected switch/cases below
+    if (colon == std::string_view::npos) {
+      file = nextline(file); // invalid line (eg the first)
+      continue;
+    }
+    auto key = file.substr(0, colon);
+    auto val = ltrim(file.substr(colon + 1)); // only parse in selected switch/cases below
 
     switch (fnv1a(key)) {
       // cases are listed in order that the 6.19.12 kernel lists them
@@ -155,24 +158,41 @@ static void parse_smaps(proc& pr) {
     }
     file = nextline(file);
   }
-  pr.shared = pss_kb - pr.priv;
+  pr.shared = (pss_kb > pr.priv) ? (pss_kb - pr.priv) : 0; // prevent erroneous negatives
   pr.priv += private_huge_kb; // add after because pss does not a/c for huge pages
+  return true;  
 }
 
 static std::string get_cmdline(std::size_t pid) {
   auto file = std::string{read_proc_file(pid, "cmdline")};
+  if (file.empty()) return file;
   std::ranges::replace(file, '\0', ' '); // rejoin the args with spaces
+  if (file.back() == ' ') file.pop_back(); // remove last \0 which had been replaced with ' ' 
   return file;
 }
 
-[[maybe_unused]] static std::string get_exe(std::size_t pid) {
+static std::string get_exe(std::size_t pid) {
   char fn[50];
-  char exe[200];
   if (!proc_fname(pid, "exe", fn)) return {};
-  auto ln_size = readlink(fn, exe, ARRLEN(exe) - 1);
+
+  char exe[PATH_MAX]; // some very big paths in docker et al
+  const ssize_t ln_size = readlink(fn, exe, std::size(exe) - 1);
   if (ln_size < 0) return {};
-  exe[ln_size] = '\0';
-  return {basename(exe)}; // NOLINT not thread safe
+
+  std::string_view sv(exe, static_cast<std::size_t>(ln_size));
+
+  // not useful for user to know binary has been replaced
+  constexpr std::string_view deleted_suffix = " (deleted)";
+  if (sv.ends_with(deleted_suffix)) {
+    sv.remove_suffix(deleted_suffix.size());
+  }
+
+  // a better `basename()`
+  if (const auto slash = sv.rfind('/'); slash != std::string_view::npos) {
+    sv.remove_prefix(slash + 1);
+  }
+
+  return std::string{sv};
 }
 
 [[maybe_unused]] static std::string get_comm(std::size_t pid) {
@@ -189,7 +209,8 @@ std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, pid
   std::vector<proc> procs;
   procs.reserve(512); // reasonable default?
   DIR* dir = opendir("/proc");
-
+  if (!dir) return procs;
+  
   struct dirent* entry;                       // NOLINT uninitialized
   while ((entry = readdir(dir)) != nullptr) { // NOLINT not thread-safe
     if (entry->d_type == DT_DIR) {
@@ -213,7 +234,7 @@ std::vector<proc> get_procs(const std::optional<posix_regex>& maybe_pattern, pid
         continue;
 
       procs.push_back(std::move(proc_tmp));
-      parse_smaps(procs.back()); // do the hard work
+      if (!parse_smaps(procs.back())) procs.pop_back(); // process likely died in the meantime
     }
   }
   closedir(dir);
