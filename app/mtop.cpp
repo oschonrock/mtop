@@ -1,8 +1,6 @@
 #include "ankerl/unordered_dense.h"
 #include "conf.hpp"
-#include "fmt/base.h"
 #include "fmt/chrono.h" // IWYU pragma: keep
-#include "fmt/core.h"
 #include "fmt/format.h"
 #include "proc.hpp"
 #include "termbox2.hpp"
@@ -16,12 +14,11 @@
 #include <memory>
 #include <optional>
 #include <posix_regex.hpp>
-#include <ratio>
 #include <unistd.h>
 #include <utility>
 #include <vector>
 
-[[nodiscard]] std::optional<posix_regex> compile_regex_filter(std::string               pattern_str,
+[[nodiscard]] std::optional<posix_regex> compile_regex_filter(const std::string&        pattern_str,
                                                               bool                      ignore_case,
                                                               std::vector<std::string>& warnings) {
   if (pattern_str.empty()) {
@@ -56,9 +53,9 @@
   return gr_procs;
 }
 
-using clk = std::chrono::high_resolution_clock;
+using clk = std::chrono::steady_clock;
 
-bool wait_and_poll_keyboard(clk::time_point frame_start, std::chrono::milliseconds delay_time) {
+[[nodiscard]] bool wait_and_poll_keyboard(clk::time_point frame_start, std::chrono::milliseconds delay_time) {
   using namespace std::chrono_literals;
   using std::chrono::duration_cast;
   using std::chrono::milliseconds;
@@ -74,7 +71,6 @@ bool wait_and_poll_keyboard(clk::time_point frame_start, std::chrono::millisecon
       switch (event.ch) {
       case 'q':
         return false;
-        break;
       default:
         break; // ignore
       }
@@ -85,7 +81,8 @@ bool wait_and_poll_keyboard(clk::time_point frame_start, std::chrono::millisecon
 
 int main(int argc, char* argv[]) {
 
-  CLI::App app("Display accurate memory usage using `/proc/<pid>/smaps_rollup` in a `top`-like manner.");
+  CLI::App app(
+      "Display accurate memory usage using `/proc/<pid>/smaps_rollup` in a `top`-like manner.");
   app.formatter(std::make_shared<SpacedFormatter>());
   define_options(app);
   CLI11_PARSE(app, argc, argv);
@@ -120,9 +117,7 @@ int main(int argc, char* argv[]) {
       cur.home(); // start drawing back at top
 
       for (const std::string& warning: warnings) {
-        if (geteuid() != 0) {
-          println_fmt(TB_YELLOW | TB_BOLD, TB_DEFAULT, "{}", warning);
-        }
+        println_fmt(TB_YELLOW | TB_BOLD, TB_DEFAULT, "{}", warning);
       }
 
       const auto compute_start = clk::now();
