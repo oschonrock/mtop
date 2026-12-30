@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <posix_regex.hpp>
+#include <string_view>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -24,25 +25,23 @@
   if (pattern_str.empty()) {
     return std::nullopt;
   }
-
   posix_regex pattern(pattern_str, ignore_case);
   if (!pattern.ok()) {
     warnings.push_back(fmt::format("Invalid regex pattern: '{}', ignoring", pattern_str));
     return std::nullopt;
   }
-
-  return pattern; // implicitly moves into std::optional<posix_regex>
+  return pattern;
 }
 
-[[nodiscard]] std::vector<proc> group_and_sort_procs(std::vector<proc>& p, bool group_tasks) {
+[[nodiscard]] std::vector<proc> group_and_sort_procs(std::vector<proc>& procs, bool group_tasks) {
   if (!group_tasks) {
-    std::ranges::sort(p, std::ranges::greater{}, &proc::total_ram);
+    std::ranges::sort(procs, std::ranges::greater{}, &proc::total_ram);
     return {}; // zero heap allocations
   }
-
-  auto map = ankerl::unordered_dense::map<std::string, proc>{};
-  map.reserve(p.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
-  for (const auto& proc: p) {
+  // can use a string_view key because the source vector of proc.exe strings stays live
+  auto map = ankerl::unordered_dense::map<std::string_view, proc>{};
+  map.reserve(procs.size() * 2 / 3); // guess at how many groups, to avoid some re-allocs
+  for (const auto& proc: procs) {
     auto [it, inserted] = map.try_emplace(proc.exe, proc);
     if (!inserted) it->second += proc;
   }
@@ -107,7 +106,7 @@ int main(int argc, char* argv[]) {
 
     const auto maybe_pattern = compile_regex_filter(conf.regex_filter, conf.ignore_case, warnings);
 
-    std::chrono::duration<double, std::milli> render_time{}; // will show zero for first frame
+    std::chrono::duration<double, std::milli> last_render_time{}; // will show zero for first frame
     for (bool running = true; running;) {
       auto frame_start = clk::now();
       cur.home(); // start drawing back at top
@@ -119,11 +118,11 @@ int main(int argc, char* argv[]) {
       const auto compute_start = clk::now();
       auto       procs         = get_procs(maybe_pattern, conf.pid_filter, conf.cmdline);
       auto       gr_procs      = group_and_sort_procs(procs, conf.group_tasks);
-      auto compute_time = std::chrono::duration<double, std::milli>{clk::now() - compute_start};
+      const auto compute_time = std::chrono::duration<double, std::milli>{clk::now() - compute_start};
 
       const auto render_start = clk::now();
-      render(procs, gr_procs, compute_time, render_time);
-      render_time = std::chrono::duration<double, std::milli>{clk::now() - render_start};
+      render(procs, gr_procs, compute_time, last_render_time);
+      last_render_time = std::chrono::duration<double, std::milli>{clk::now() - render_start};
 
       if (conf.batch) break;
 
